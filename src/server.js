@@ -149,8 +149,8 @@ async function handleIncoming(message) {
         audio: audio.bytes,
         model: config.ai.transcriptionModel,
       });
-      userText = 'Please respond to this WhatsApp voice note. The transcribed message is: "' + transcript.text + '"';
-      userContent = userText;
+      userText = transcript.text;
+      userContent = "The user sent a WhatsApp voice note. Respond to its meaning: " + transcript.text;
       console.log("[AUDIO] Voice note transcribed" + (transcript.language ? " (" + transcript.language + ")" : "") + ".");
     } catch (error) {
       console.error("[WHATSAPP] Voice note processing failed:", error.message);
