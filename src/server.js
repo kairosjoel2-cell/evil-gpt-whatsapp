@@ -1,9 +1,10 @@
 import http from "node:http";
 import config from "./config.js";
 import { generateReply } from "./ai/provider.js";
+import { transcribeVoiceNote } from "./ai/transcription.js";
 import { createMemoryStore } from "./memory/store.js";
 import { createTelegramAdmin } from "./telegram/admin.js";
-import { sendWhatsAppText, downloadWhatsAppImage } from "./whatsapp/cloud-api.js";
+import { sendWhatsAppText, downloadWhatsAppImage, downloadWhatsAppAudio } from "./whatsapp/cloud-api.js";
 import { verifyWebhookChallenge, verifyWebhookSignature, extractIncomingMessages } from "./whatsapp/webhook.js";
 
 const memory = createMemoryStore(config.memory);
@@ -80,7 +81,7 @@ async function handleIncoming(message) {
 
   const command = text.trim().toLowerCase();
   if (type === "text" && command === "/help") {
-    await reply(from, "I'm KAIROS, your personal AI assistant. I can chat and analyse images. Commands: /models, /memory on, /memory off, /clear, /help.");
+    await reply(from, "I'm KAIROS, your personal AI assistant. I can chat, analyse images and understand voice notes. Commands: /models, /memory on, /memory off, /clear, /help.");
     return;
   }
   if (type === "text" && command === "/models") {
@@ -137,6 +138,27 @@ async function handleIncoming(message) {
     }
   }
 
+  if (type === "audio") {
+    try {
+      const audio = await downloadWhatsAppAudio({
+        accessToken: config.whatsapp.accessToken,
+        graphApiVersion: config.whatsapp.graphApiVersion,
+        mediaId,
+      });
+      const transcript = await transcribeVoiceNote({
+        audio: audio.bytes,
+        model: config.ai.transcriptionModel,
+      });
+      userText = 'Please respond to this WhatsApp voice note. The transcribed message is: "' + transcript.text + '"';
+      userContent = userText;
+      console.log("[AUDIO] Voice note transcribed" + (transcript.language ? " (" + transcript.language + ")" : "") + ".");
+    } catch (error) {
+      console.error("[WHATSAPP] Voice note processing failed:", error.message);
+      await reply(from, error.message || "I couldn't understand that voice note. Please try sending it again.");
+      return;
+    }
+  }
+
   let history = [];
   let memoryEnabled = false;
   if (memory.ready) {
@@ -159,7 +181,7 @@ async function handleIncoming(message) {
     });
     if (memoryEnabled) {
       try {
-        await memory.saveMessage(from, "user", type === "image" ? `[Image received] ${userText}` : userText);
+        await memory.saveMessage(from, "user", type === "image" ? `[Image received] ${userText}` : type === "audio" ? `[Voice note transcript] ${userText}` : userText);
         await memory.saveMessage(from, "assistant", result.text);
       } catch (error) {
         console.error("[MEMORY] Save failed:", error.message);
@@ -197,6 +219,7 @@ const server = http.createServer(async (req, res) => {
       whatsappConfigured: Boolean(config.whatsapp.accessToken && config.whatsapp.phoneNumberId),
       aiConfigured: Boolean(config.ai.apiKey && config.ai.models.length),
       imageUnderstanding: true,
+      voiceNoteTranscription: true,
       telegramAdmin: telegramAdmin.ready,
       memoryAvailable: memory.ready,
       timestamp: new Date().toISOString(),
