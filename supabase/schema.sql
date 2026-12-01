@@ -21,3 +21,15 @@ alter table public.kairos_users enable row level security;
 alter table public.kairos_messages enable row level security;
 
 -- No anon/authenticated policies are created. The server uses the service-role key.
+
+
+-- Server-side model preferences. Only the service-role key may access this table.
+create table if not exists public.kairos_settings (
+  setting_key text primary key,
+  setting_value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.kairos_settings enable row level security;
+
+-- No anon/authenticated policies are created. The server uses the service-role key.
