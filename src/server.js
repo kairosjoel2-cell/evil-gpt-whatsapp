@@ -1,0 +1,215 @@
+import http from "node:http";
+import config from "./config.js";
+import { generateReply } from "./ai/provider.js";
+import { createMemoryStore } from "./memory/store.js";
+import { sendWhatsAppText } from "./whatsapp/cloud-api.js";
+import { verifyWebhookChallenge, verifyWebhookSignature, extractIncomingMessages } from "./whatsapp/webhook.js";
+
+const memory = createMemoryStore(config.memory);
+const seenMessageIds = new Set();
+const rateBuckets = new Map();
+
+function sendJson(res, status, payload) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(payload));
+}
+
+function readBody(req, maxBytes = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error("Request body is too large."));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+function isAllowed(phone) {
+  return config.allowedNumbers.includes(phone);
+}
+
+function isRateLimited(phone) {
+  const now = Date.now();
+  const recent = (rateBuckets.get(phone) || []).filter((time) => now - time < 60_000);
+  if (recent.length >= config.rateLimitPerMinute) {
+    rateBuckets.set(phone, recent);
+    return true;
+  }
+  recent.push(now);
+  rateBuckets.set(phone, recent);
+  return false;
+}
+
+async function reply(to, text) {
+  await sendWhatsAppText({
+    accessToken: config.whatsapp.accessToken,
+    phoneNumberId: config.whatsapp.phoneNumberId,
+    graphApiVersion: config.whatsapp.graphApiVersion,
+    to,
+    text,
+  });
+}
+
+async function handleIncoming(message) {
+  const { id, from, text } = message;
+  if (!isAllowed(from)) return;
+  if (id && seenMessageIds.has(id)) return;
+  if (id) {
+    seenMessageIds.add(id);
+    if (seenMessageIds.size > 5000) seenMessageIds.clear();
+  }
+  if (isRateLimited(from)) {
+    await reply(from, "You're sending messages too quickly. Please wait a moment and try again.");
+    return;
+  }
+
+  const command = text.trim().toLowerCase();
+  if (command === "/help") {
+    await reply(from, "I'm KAIROS, your personal AI assistant. Send me a message to chat. Commands: /memory on, /memory off, /clear, /help.");
+    return;
+  }
+  if (command === "/memory on") {
+    if (!memory.ready) {
+      await reply(from, "Conversation memory isn't configured on this deployment yet.");
+      return;
+    }
+    await memory.setEnabled(from, true);
+    await reply(from, "Conversation memory is now on for this number. You can turn it off or clear it anytime with /memory off or /clear.");
+    return;
+  }
+  if (command === "/memory off") {
+    if (!memory.ready) {
+      await reply(from, "Conversation memory isn't configured on this deployment.");
+      return;
+    }
+    await memory.setEnabled(from, false);
+    await reply(from, "Conversation memory is off, and the saved conversation history for this number has been cleared.");
+    return;
+  }
+  if (command === "/clear") {
+    if (!memory.ready) {
+      await reply(from, "There is no configured memory store to clear.");
+      return;
+    }
+    await memory.clear(from);
+    await reply(from, "Saved conversation history cleared.");
+    return;
+  }
+
+  let history = [];
+  let memoryEnabled = false;
+  if (memory.ready) {
+    try {
+      memoryEnabled = await memory.isEnabled(from);
+      if (memoryEnabled) history = await memory.getHistory(from);
+    } catch (error) {
+      console.error("[MEMORY] Read failed:", error.message);
+    }
+  }
+
+  try {
+    const result = await generateReply({
+      apiKey: config.ai.apiKey,
+      models: config.ai.models,
+      systemPrompt: config.ai.systemPrompt,
+      userText: text,
+      history,
+    });
+    if (memoryEnabled) {
+      try {
+        await memory.saveMessage(from, "user", text);
+        await memory.saveMessage(from, "assistant", result.text);
+      } catch (error) {
+        console.error("[MEMORY] Save failed:", error.message);
+      }
+    }
+    console.log(`[AI] Reply generated using configured model: ${result.model}`);
+    await reply(from, result.text);
+  } catch (error) {
+    console.error("[AI] All model attempts failed:", error.failures || error.message);
+    await reply(from, "I'm having trouble reaching my AI models right now. Please try again shortly.");
+  }
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+
+  if (req.method === "GET" && url.pathname === "/health") {
+    sendJson(res, 200, {
+      ok: true,
+      service: "kairos-whatsapp-agent",
+      whatsappConfigured: Boolean(config.whatsapp.accessToken && config.whatsapp.phoneNumberId),
+      aiConfigured: Boolean(config.ai.apiKey && config.ai.models.length),
+      memoryAvailable: memory.ready,
+      timestamp: new Date().toISOString(),
+    });
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/webhook") {
+    const challenge = verifyWebhookChallenge(req.url || "/", config.whatsapp.verifyToken);
+    if (challenge === null) {
+      sendJson(res, 403, { error: "Webhook verification failed." });
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(challenge);
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/webhook") {
+    let rawBody;
+    try {
+      rawBody = await readBody(req);
+    } catch {
+      sendJson(res, 413, { error: "Request body too large." });
+      return;
+    }
+    const signature = req.headers["x-hub-signature-256"];
+    if (!verifyWebhookSignature(rawBody, signature, config.whatsapp.appSecret)) {
+      sendJson(res, 401, { error: "Invalid webhook signature." });
+      return;
+    }
+
+    let payload;
+    try {
+      payload = JSON.parse(rawBody.toString("utf8"));
+    } catch {
+      sendJson(res, 400, { error: "Invalid JSON payload." });
+      return;
+    }
+
+    sendJson(res, 200, { received: true });
+    for (const message of extractIncomingMessages(payload)) {
+      void handleIncoming(message).catch((error) => {
+        console.error("[WHATSAPP] Message processing failed:", error.message);
+      });
+    }
+    return;
+  }
+
+  sendJson(res, 404, { error: "Not found." });
+});
+
+server.listen(config.port, "0.0.0.0", () => {
+  console.log(`[KAIROS] WhatsApp agent listening on port ${config.port}`);
+  console.log(`[KAIROS] AI model fallback chain configured with ${config.ai.models.length} model(s)`);
+  console.log(`[KAIROS] Memory feature: ${memory.ready ? "available (user opt-in)" : "disabled"}`);
+});
+
+function shutdown(signal) {
+  console.log(`[KAIROS] ${signal} received; shutting down.`);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 10_000).unref();
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
