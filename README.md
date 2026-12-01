@@ -1,11 +1,10 @@
 # KAIROS — WhatsApp Personal AI Assistant
 
-KAIROS is a private WhatsApp AI assistant built on the official WhatsApp Business Platform (Cloud API). It uses Vercel AI Gateway as a unified route to models from multiple providers, with ordered model fallback.
+KAIROS is a WhatsApp AI assistant connected through a locally authenticated WhatsApp Web session using whatsapp-web.js. This is an unofficial integration and is not affiliated with or endorsed by WhatsApp. It uses Vercel AI Gateway as a unified route to models from multiple providers, with ordered model fallback.
 
 ## Current capabilities
 
-- Official WhatsApp Cloud API webhook and outbound messaging
-- HMAC-SHA256 webhook signature verification
+- WhatsApp Web session connection with QR pairing and local session persistence (unofficial)
 - Configurable multi-model fallback chain
 - Owner-number allowlist and per-number rate limiting
 - Text conversations and image understanding (JPG, PNG, WebP; maximum 5 MB)
@@ -21,16 +20,21 @@ KAIROS is a private WhatsApp AI assistant built on the official WhatsApp Busines
 - WhatsApp model list command `/models`
 - Health endpoint at `/health`
 
-The original Baileys-based implementation is preserved on the repository's `main` branch. The KAIROS branch uses the official Cloud API integration.
+The `main` branch remains untouched. The `kairos-v1` branch uses whatsapp-web.js with a persistent local authentication directory.
 
-## WhatsApp setup guide
+## WhatsApp connection
 
-For the Meta app, phone number, credentials, webhook, and hosting environment setup, follow [META_SETUP.md](./META_SETUP.md). Keep all real credentials in the hosting provider's encrypted environment settings; never commit them to GitHub.
+1. Install dependencies and start KAIROS with `npm start`.
+2. Open the protected pairing URL printed in the server logs.
+3. Scan the QR code using the dedicated WhatsApp account you want KAIROS to use: WhatsApp → Linked devices → Link a device.
+4. Keep the `.wwebjs_auth` session directory on persistent storage so the connection survives restarts.
+
+The pairing URL contains a private token. Do not share it. The QR code can link the WhatsApp account to this service, so only open it yourself.
 
 ## Requirements
 
 - Node.js 22.13+
-- A Meta app with WhatsApp Cloud API configured
+- A WhatsApp account you control and are authorised to link
 - A Vercel AI Gateway API key and at least one currently available model ID
 - At least one configured model that supports image input to use image understanding
 - A supported AI Gateway transcription model (default: `openai/gpt-transcribe`) for voice notes
@@ -41,23 +45,12 @@ For the Meta app, phone number, credentials, webhook, and hosting environment se
 ## Local setup
 
 1. Copy `.env.example` to `.env`.
-2. Fill in the Meta WhatsApp credentials and webhook settings.
-3. Create an AI Gateway key and set `KAIROS_MODELS` to current model IDs from the [AI Gateway model catalogue](https://vercel.com/ai-gateway/models). Put the preferred model first and fallback models after it.
-4. Set `ALLOWED_PHONE_NUMBERS` to the owner's WhatsApp number(s), digits only with country code.
-5. Install dependencies with `npm install`.
-6. Start with `npm start`.
+2. Set `AI_GATEWAY_API_KEY`, `KAIROS_MODELS`, and `ALLOWED_PHONE_NUMBERS`.
+3. Install dependencies with `npm install`.
+4. Start with `npm start` and open the protected pairing URL printed in the logs.
+5. Scan the QR code from the WhatsApp account you control and want to connect.
 
 Do not commit `.env`, access tokens, app secrets, or Supabase service-role keys.
-
-## Meta WhatsApp webhook
-
-Configure the callback URL as:
-
-`https://YOUR_PUBLIC_HOST/webhook`
-
-Use the exact `WHATSAPP_VERIFY_TOKEN` value as the Meta webhook verify token. Subscribe the WhatsApp product to the `messages` webhook field. Set `META_APP_SECRET` to the app secret so POST requests are signature-verified.
-
-The configured Graph API version must be a version currently supported by Meta. Set it explicitly in the deployment environment rather than relying on a hard-coded version.
 
 ## AI model routing
 
@@ -104,6 +97,4 @@ Commands:
 
 ## Deployment
 
-Deploy as a persistent Node.js web service (for example, Render). Set all required environment variables in the host dashboard, use `npm install` as the install command and `npm start` as the start command. Configure webhooks only after the service is reachable over HTTPS.
-
-Do not deploy until the required credentials, webhook subscriptions, allowlist, model IDs, automated checks, and live test messages have been verified.
+Run as a persistent Node.js service with a writable persistent disk for `.wwebjs_auth`. A serverless deployment or ephemeral filesystem will lose the linked session. The browser automation requires a compatible Chromium runtime and additional memory. Do not deploy until local pairing, reconnect behaviour, AI replies, media handling, and automated checks have been verified.
