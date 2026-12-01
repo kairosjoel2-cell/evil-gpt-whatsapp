@@ -7,7 +7,7 @@ import { verifyWebhookChallenge, verifyWebhookSignature } from "../src/whatsapp/
 test("extracts text messages and ignores unsupported message types", () => {
   const payload = { entry: [{ changes: [{ value: { messages: [
     { id: "m1", from: "2348012345678", type: "text", text: { body: "Hello KAIROS" } },
-    { id: "m2", from: "2348012345678", type: "audio", audio: { id: "audio-id" } },
+    { id: "m2", from: "2348012345678", type: "video", video: { id: "video-id" } },
   ] } }] }] };
   assert.deepEqual(extractIncomingMessages(payload), [
     { id: "m1", from: "2348012345678", type: "text", text: "Hello KAIROS" },
@@ -20,6 +20,16 @@ test("extracts supported image messages and captions", () => {
   ] } }] }] };
   assert.deepEqual(extractIncomingMessages(payload), [
     { id: "img1", from: "2348012345678", type: "image", mediaId: "media-123", mimeType: "image/png", caption: "What is this?" },
+  ]);
+});
+
+
+test("extracts WhatsApp voice notes with their media metadata", () => {
+  const payload = { entry: [{ changes: [{ value: { messages: [
+    { id: "voice1", from: "2348012345678", type: "audio", audio: { id: "voice-media", mime_type: "audio/ogg; codecs=opus", voice: true } },
+  ] } }] }] };
+  assert.deepEqual(extractIncomingMessages(payload), [
+    { id: "voice1", from: "2348012345678", type: "audio", mediaId: "voice-media", mimeType: "audio/ogg; codecs=opus" },
   ]);
 });
 
