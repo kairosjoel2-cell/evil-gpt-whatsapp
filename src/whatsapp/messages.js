@@ -4,7 +4,7 @@ export function extractIncomingMessages(payload) {
     for (const change of entry?.changes || []) {
       const value = change?.value;
       for (const message of value?.messages || []) {
-        const from = String(message?.from || "").replace(/\\D/g, "");
+        const from = String(message?.from || "").replace(/[^0-9]/g, "");
         if (!from || !message?.id) continue;
 
         if (message.type === "text") {
