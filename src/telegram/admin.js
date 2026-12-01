@@ -53,7 +53,7 @@ export function createTelegramAdmin({
 
     if (!text || chatId !== adminChatId || senderId !== adminChatId) return;
 
-    const [command, argument] = text.split(/\\s+/, 2);
+    const [command, argument] = text.split(/\s+/, 2);
     if (command === "/start" || command === "/help") {
       await sendMessage(chatId,
         "KAIROS Admin\n/status — service and model status\n/models or /fallbacks — configured fallback order\n/use 2 — move a model to primary\n/resetmodels — restore the environment default order");
