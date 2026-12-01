@@ -5,6 +5,7 @@ export async function generateReply({
   models,
   systemPrompt,
   userText,
+  userContent,
   history = [],
   fetchImpl = fetch,
   gatewayUrl = GATEWAY_URL,
@@ -12,7 +13,7 @@ export async function generateReply({
   const messages = [
     { role: "system", content: systemPrompt },
     ...history.map(({ role, content }) => ({ role, content })),
-    { role: "user", content: userText },
+    { role: "user", content: userContent || userText },
   ];
 
   const failures = [];
