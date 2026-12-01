@@ -7,10 +7,19 @@ import { verifyWebhookChallenge, verifyWebhookSignature } from "../src/whatsapp/
 test("extracts text messages and ignores unsupported message types", () => {
   const payload = { entry: [{ changes: [{ value: { messages: [
     { id: "m1", from: "2348012345678", type: "text", text: { body: "Hello KAIROS" } },
-    { id: "m2", from: "2348012345678", type: "image" },
+    { id: "m2", from: "2348012345678", type: "audio", audio: { id: "audio-id" } },
   ] } }] }] };
   assert.deepEqual(extractIncomingMessages(payload), [
-    { id: "m1", from: "2348012345678", text: "Hello KAIROS" },
+    { id: "m1", from: "2348012345678", type: "text", text: "Hello KAIROS" },
+  ]);
+});
+
+test("extracts supported image messages and captions", () => {
+  const payload = { entry: [{ changes: [{ value: { messages: [
+    { id: "img1", from: "2348012345678", type: "image", image: { id: "media-123", mime_type: "image/png", caption: "What is this?" } },
+  ] } }] }] };
+  assert.deepEqual(extractIncomingMessages(payload), [
+    { id: "img1", from: "2348012345678", type: "image", mediaId: "media-123", mimeType: "image/png", caption: "What is this?" },
   ]);
 });
 
@@ -20,7 +29,7 @@ test("verifies the Meta webhook challenge only for the correct token", () => {
 });
 
 test("verifies webhook HMAC signatures", () => {
-  const body = Buffer.from("{\"object\":\"whatsapp_business_account\"}");
+  const body = Buffer.from("{\\"object\\":\\"whatsapp_business_account\\"}");
   const secret = "test-secret";
   const signature = "sha256=" + createHmac("sha256", secret).update(body).digest("hex");
   assert.equal(verifyWebhookSignature(body, signature, secret), true);
