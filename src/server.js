@@ -6,8 +6,7 @@ import { extractPdfText } from "./documents/pdf.js";
 import { createMemoryStore } from "./memory/store.js";
 import { createTelegramAdmin } from "./telegram/admin.js";
 import { createModelSettingsStore } from "./settings/model-store.js";
-import { sendWhatsAppText, downloadWhatsAppImage, downloadWhatsAppAudio, downloadWhatsAppPdf } from "./whatsapp/cloud-api.js";
-import { verifyWebhookChallenge, verifyWebhookSignature, extractIncomingMessages } from "./whatsapp/webhook.js";
+import { createWhatsAppClient } from "./whatsapp/web-client.js";
 
 const memory = createMemoryStore(config.memory);
 const modelSettings = createModelSettingsStore(config.settings);
@@ -15,6 +14,7 @@ const telegramAdmin = createTelegramAdmin({ ...config.telegram, initialModels: c
 const seenMessageIds = new Set();
 const rateBuckets = new Map();
 const processingByPhone = new Map();
+let whatsappClient;
 
 function sendJson(res, status, payload) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -60,17 +60,12 @@ function isRateLimited(phone) {
 }
 
 async function reply(to, text) {
-  await sendWhatsAppText({
-    accessToken: config.whatsapp.accessToken,
-    phoneNumberId: config.whatsapp.phoneNumberId,
-    graphApiVersion: config.whatsapp.graphApiVersion,
-    to,
-    text,
-  });
+  if (!whatsappClient?.ready) throw new Error("WhatsApp is not connected.");
+  await whatsappClient.sendText(to, text);
 }
 
 async function handleIncoming(message) {
-  const { id, from, type, text = "", mediaId, caption = "", filename = "document" } = message;
+  const { id, from, chatId, type, text = "", caption = "", filename = "document", rawMessage } = message;
   if (!isAllowed(from)) return;
   if (id && seenMessageIds.has(id)) return;
   if (id) {
@@ -78,18 +73,18 @@ async function handleIncoming(message) {
     if (seenMessageIds.size > 5000) seenMessageIds.clear();
   }
   if (isRateLimited(from)) {
-    await reply(from, "You're sending messages too quickly. Please wait a moment and try again.");
+    await reply(chatId, "You're sending messages too quickly. Please wait a moment and try again.");
     return;
   }
 
   const command = text.trim().toLowerCase();
   if (type === "text" && command === "/help") {
-    await reply(from, "I'm KAIROS, your personal AI assistant. I can chat, analyse images, understand voice notes and read PDFs. Commands: /models, /memory on, /memory off, /clear, /help.");
+    await reply(chatId, "I'm KAIROS, your personal AI assistant. I can chat, analyse images, understand voice notes and read PDFs. Commands: /models, /memory on, /memory off, /clear, /help.");
     return;
   }
   if (type === "text" && command === "/models") {
     const list = telegramAdmin.getModels().map((model, index) => `${index + 1}. ${model}`).join("\n");
-    await reply(from, `Configured AI models (fallback order):\n${list}\nKAIROS tries the next model if the previous one is unavailable.`);
+    await reply(chatId, `Configured AI models (fallback order):\n${list}\nKAIROS tries the next model if the previous one is unavailable.`);
     return;
   }
   if (type === "text" && command === "/memory on") {
@@ -124,11 +119,7 @@ async function handleIncoming(message) {
   let userContent = text;
   if (type === "image") {
     try {
-      const image = await downloadWhatsAppImage({
-        accessToken: config.whatsapp.accessToken,
-        graphApiVersion: config.whatsapp.graphApiVersion,
-        mediaId,
-      });
+      const image = await whatsappClient.downloadMedia(rawMessage, { kind: "image", maxBytes: 5 * 1024 * 1024 });
       userText = caption || "Please describe and analyse the image I sent.";
       userContent = [
         { type: "text", text: userText },
@@ -143,11 +134,7 @@ async function handleIncoming(message) {
 
   if (type === "audio") {
     try {
-      const audio = await downloadWhatsAppAudio({
-        accessToken: config.whatsapp.accessToken,
-        graphApiVersion: config.whatsapp.graphApiVersion,
-        mediaId,
-      });
+      const audio = await whatsappClient.downloadMedia(rawMessage, { kind: "audio", maxBytes: 10 * 1024 * 1024 });
       const transcript = await transcribeVoiceNote({
         audio: audio.bytes,
         model: config.ai.transcriptionModel,
@@ -164,11 +151,7 @@ async function handleIncoming(message) {
 
   if (type === "document") {
     try {
-      const pdf = await downloadWhatsAppPdf({
-        accessToken: config.whatsapp.accessToken,
-        graphApiVersion: config.whatsapp.graphApiVersion,
-        mediaId,
-      });
+      const pdf = await whatsappClient.downloadMedia(rawMessage, { kind: "pdf", maxBytes: 10 * 1024 * 1024 });
       const extracted = await extractPdfText(pdf.bytes);
       userText = caption || "Please summarise and analyse this PDF document.";
       userContent = "The user sent a PDF document named " + filename +
@@ -211,7 +194,7 @@ async function handleIncoming(message) {
       }
     }
     console.log(`[AI] Reply generated using configured model: ${result.model}`);
-    await reply(from, result.text);
+    await reply(chatId, result.text);
   } catch (error) {
     console.error("[AI] All model attempts failed:", error.failures || error.message);
     await reply(from, "I'm having trouble reaching my AI models right now. Please try again shortly.");
@@ -239,7 +222,8 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       service: "kairos-whatsapp-agent",
-      whatsappConfigured: Boolean(config.whatsapp.accessToken && config.whatsapp.phoneNumberId),
+      whatsappConfigured: Boolean(whatsappClient?.ready),
+      whatsappState: whatsappClient?.state || "starting",
       aiConfigured: Boolean(config.ai.apiKey && config.ai.models.length),
       imageUnderstanding: true,
       voiceNoteTranscription: true,
@@ -252,41 +236,23 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === "GET" && url.pathname === "/webhook") {
-    const challenge = verifyWebhookChallenge(req.url || "/", config.whatsapp.verifyToken);
-    if (challenge === null) {
-      sendJson(res, 403, { error: "Webhook verification failed." });
+  if (req.method === "GET" && url.pathname === "/pairing") {
+    const token = url.searchParams.get("token");
+    if (!whatsappClient || token !== whatsappClient.pairingToken) {
+      sendJson(res, 403, { error: "Pairing page access denied." });
       return;
     }
-    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
-    res.end(challenge);
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>KAIROS pairing</title><style>body{margin:0;background:#f4f7fb;color:#172033;font:16px Arial;display:grid;place-items:center;min-height:100vh}.card{background:white;padding:28px;border-radius:18px;box-shadow:0 12px 40px #17203318;text-align:center;width:min(90vw,380px)}img{width:280px;max-width:100%;margin:18px auto}p{color:#64748b;line-height:1.5}</style></head><body><main class="card"><h2>KAIROS WhatsApp pairing</h2><p id="status">Waiting for WhatsApp QR code…</p><img id="qr" alt="WhatsApp linking QR code" hidden><p>On the phone you want to connect, open WhatsApp → Linked devices → Link a device, then scan this code.</p></main><script>async function refresh(){try{const r=await fetch('/pairing/qr?token='+encodeURIComponent(new URLSearchParams(location.search).get('token')),{cache:'no-store'});const d=await r.json();const img=document.getElementById('qr');if(d.qr){img.src=d.qr;img.hidden=false;document.getElementById('status').textContent='Scan this QR code with WhatsApp.'}else{img.hidden=true;document.getElementById('status').textContent=d.status||'Waiting for QR code…'}}catch{document.getElementById('status').textContent='Could not load pairing status.'}}refresh();setInterval(refresh,2500);</script></body></html>`);
     return;
   }
 
-  if (req.method === "POST" && url.pathname === "/webhook") {
-    let rawBody;
-    try {
-      rawBody = await readBody(req);
-    } catch {
-      sendJson(res, 413, { error: "Request body too large." });
+  if (req.method === "GET" && url.pathname === "/pairing/qr") {
+    if (!whatsappClient || url.searchParams.get("token") !== whatsappClient.pairingToken) {
+      sendJson(res, 403, { error: "Pairing page access denied." });
       return;
     }
-    const signature = req.headers["x-hub-signature-256"];
-    if (!verifyWebhookSignature(rawBody, signature, config.whatsapp.appSecret)) {
-      sendJson(res, 401, { error: "Invalid webhook signature." });
-      return;
-    }
-
-    let payload;
-    try {
-      payload = JSON.parse(rawBody.toString("utf8"));
-    } catch {
-      sendJson(res, 400, { error: "Invalid JSON payload." });
-      return;
-    }
-
-    sendJson(res, 200, { received: true });
-    for (const message of extractIncomingMessages(payload)) enqueueIncoming(message);
+    sendJson(res, 200, whatsappClient.getPairingQr());
     return;
   }
 
@@ -324,6 +290,11 @@ const server = http.createServer(async (req, res) => {
 });
 
 async function startServer() {
+  whatsappClient = createWhatsAppClient({
+    authPath: config.whatsapp.authPath,
+    clientId: config.whatsapp.clientId,
+    onMessage: enqueueIncoming,
+  });
   try {
     await telegramAdmin.initialize();
     if (telegramAdmin.getModels().join(",") !== config.ai.models.join(",")) {
@@ -335,6 +306,8 @@ async function startServer() {
 
   server.listen(config.port, "0.0.0.0", () => {
     console.log(`[KAIROS] WhatsApp agent listening on port ${config.port}`);
+    console.log(`[KAIROS] Pairing page (keep its token private): ${whatsappClient.pairingUrl}`);
+    void whatsappClient.initialize().catch((error) => console.error("[WHATSAPP] Startup failed:", error.message));
     console.log(`[KAIROS] AI model fallback chain configured with ${telegramAdmin.getModels().length} model(s)`);
     console.log(`[KAIROS] Telegram admin: ${telegramAdmin.ready ? "enabled" : "disabled"}`);
     console.log(`[KAIROS] Persistent model settings: ${modelSettings.ready ? "available" : "not configured"}`);
@@ -346,6 +319,7 @@ void startServer();
 
 function shutdown(signal) {
   console.log(`[KAIROS] ${signal} received; shutting down.`);
+  void whatsappClient?.destroy();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(1), 10_000).unref();
 }
