@@ -17,8 +17,9 @@ export function createModelSettingsStore({
 
   async function request(options = {}) {
     if (!ready) throw new Error("Persistent model settings are not configured.");
-    const response = await fetchImpl(tableUrl + (options.query || ""), {
-      ...options,
+    const { query = "", ...fetchOptions } = options;
+    const response = await fetchImpl(tableUrl + query, {
+      ...fetchOptions,
       headers: headers(serviceRoleKey, options.headers),
       signal: AbortSignal.timeout(12000),
     });
