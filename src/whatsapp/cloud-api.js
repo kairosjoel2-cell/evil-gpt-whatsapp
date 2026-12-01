@@ -46,9 +46,12 @@ async function downloadWhatsAppMedia({
 
   const mimeType = String(metadata.mime_type || "").split(";")[0].trim().toLowerCase();
   if (!allowedTypes.has(mimeType)) {
-    throw new Error(kind === "image"
+    const message = kind === "image"
       ? "Unsupported image format. Please send a JPG, PNG or WebP image."
-      : "Unsupported voice-note format. Please send an OGG, MP3, MP4, WAV or WebM audio file.");
+      : kind === "PDF document"
+        ? "I can currently read PDF documents only."
+        : "Unsupported voice-note format. Please send an OGG, MP3, MP4, WAV or WebM audio file.";
+    throw new Error(message);
   }
   if (Number(metadata.file_size) > maxBytes) {
     throw new Error(`That ${kind} is too large. Please send a smaller file.`);
@@ -104,5 +107,14 @@ export async function downloadWhatsAppAudio(options) {
     ]),
     maxBytes: options.maxBytes || 10 * 1024 * 1024,
     kind: "voice note",
+  });
+}
+
+export async function downloadWhatsAppPdf(options) {
+  return downloadWhatsAppMedia({
+    ...options,
+    allowedTypes: new Set(["application/pdf"]),
+    maxBytes: options.maxBytes || 10 * 1024 * 1024,
+    kind: "PDF document",
   });
 }
