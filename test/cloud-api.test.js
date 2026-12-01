@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { downloadWhatsAppAudio, downloadWhatsAppImage } from "../src/whatsapp/cloud-api.js";
+import { downloadWhatsAppAudio, downloadWhatsAppImage, downloadWhatsAppPdf } from "../src/whatsapp/cloud-api.js";
 
 function createFetchMock({ metadata, bytes = Buffer.from("test-media") }) {
   const calls = [];
@@ -61,4 +61,22 @@ test("keeps image download size and MIME restrictions", async () => {
     fetchImpl,
   });
   assert.equal(image.dataUrl, "data:image/png;base64,dGVzdC1tZWRpYQ==");
+});
+
+test("downloads PDF documents only from trusted Meta media hosts", async () => {
+  const { fetchImpl } = createFetchMock({
+    metadata: {
+      url: "https://lookaside.fbsbx.com/whatsapp_business/attachments/document",
+      mime_type: "application/pdf",
+      file_size: 10,
+    },
+  });
+  const pdf = await downloadWhatsAppPdf({
+    accessToken: "test-token",
+    graphApiVersion: "v99.0",
+    mediaId: "pdf-1",
+    fetchImpl,
+  });
+  assert.equal(pdf.mimeType, "application/pdf");
+  assert.equal(pdf.bytes.toString(), "test-media");
 });
