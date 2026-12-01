@@ -40,12 +40,21 @@ export function createMemoryStore({ enabled, supabaseUrl, serviceRoleKey }) {
 
   async function setEnabled(phone, enabledValue) {
     if (!ready) throw new Error("Memory storage is not configured.");
-    await request(endpoint(supabaseUrl, "kairos_users", "?on_conflict=phone"), {
-      method: "POST",
-      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-      body: JSON.stringify({ phone, memory_enabled: enabledValue, updated_at: new Date().toISOString() }),
-    });
-    if (!enabledValue) await clear(phone);
+    if (enabledValue) {
+      await request(endpoint(supabaseUrl, "kairos_users", "?on_conflict=phone"), {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify({ phone, memory_enabled: true, updated_at: new Date().toISOString() }),
+      });
+      return;
+    }
+
+    await clear(phone);
+    await request(endpoint(
+      supabaseUrl,
+      "kairos_users",
+      `?phone=eq.${encodeURIComponent(phone)}`,
+    ), { method: "DELETE", headers: { Prefer: "return=minimal" } });
   }
 
   async function getHistory(phone, limit = 12) {
