@@ -26,34 +26,83 @@ export async function sendWhatsAppText({ accessToken, phoneNumberId, graphApiVer
   return payload;
 }
 
-export async function downloadWhatsAppImage({ accessToken, graphApiVersion, mediaId, maxBytes = 5 * 1024 * 1024 }) {
-  const metadataResponse = await fetch(`${apiBase(graphApiVersion)}/${encodeURIComponent(mediaId)}`, {
+async function downloadWhatsAppMedia({
+  accessToken,
+  graphApiVersion,
+  mediaId,
+  allowedTypes,
+  maxBytes,
+  kind,
+  fetchImpl = fetch,
+}) {
+  const metadataResponse = await fetchImpl(`${apiBase(graphApiVersion)}/${encodeURIComponent(mediaId)}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal: AbortSignal.timeout(15000),
   });
   const metadata = await metadataResponse.json().catch(() => ({}));
   if (!metadataResponse.ok || !metadata.url) {
-    throw new Error(metadata?.error?.message || "Unable to retrieve WhatsApp image metadata.");
+    throw new Error(metadata?.error?.message || `Unable to retrieve WhatsApp ${kind} metadata.`);
   }
 
-  const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
-  if (!allowedTypes.has(metadata.mime_type)) {
-    throw new Error("Unsupported image format. Please send a JPG, PNG or WebP image.");
+  const mimeType = String(metadata.mime_type || "").split(";")[0].trim().toLowerCase();
+  if (!allowedTypes.has(mimeType)) {
+    throw new Error(kind === "image"
+      ? "Unsupported image format. Please send a JPG, PNG or WebP image."
+      : "Unsupported voice-note format. Please send an OGG, MP3, MP4, WAV or WebM audio file.");
   }
   if (Number(metadata.file_size) > maxBytes) {
-    throw new Error("That image is too large. Please send an image under 5 MB.");
+    throw new Error(`That ${kind} is too large. Please send a smaller file.`);
   }
 
-  const imageResponse = await fetch(metadata.url, {
+  let mediaUrl;
+  try {
+    mediaUrl = new URL(metadata.url);
+  } catch {
+    throw new Error(`Invalid WhatsApp ${kind} download URL.`);
+  }
+  const trustedHost = mediaUrl.protocol === "https:" &&
+    (mediaUrl.hostname === "lookaside.fbsbx.com" ||
+      mediaUrl.hostname.endsWith(".fbsbx.com") ||
+      mediaUrl.hostname.endsWith(".fbcdn.net"));
+  if (!trustedHost) throw new Error(`Untrusted WhatsApp ${kind} download host.`);
+
+  const mediaResponse = await fetchImpl(mediaUrl, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal: AbortSignal.timeout(20000),
   });
-  if (!imageResponse.ok) throw new Error("Unable to download the WhatsApp image.");
-  const bytes = Buffer.from(await imageResponse.arrayBuffer());
-  if (bytes.length > maxBytes) throw new Error("That image is too large. Please send an image under 5 MB.");
+  if (!mediaResponse.ok) throw new Error(`Unable to download the WhatsApp ${kind}.`);
+  const bytes = Buffer.from(await mediaResponse.arrayBuffer());
+  if (bytes.length > maxBytes) throw new Error(`That ${kind} is too large. Please send a smaller file.`);
 
+  return { mimeType, bytes };
+}
+
+export async function downloadWhatsAppImage(options) {
+  const result = await downloadWhatsAppMedia({
+    ...options,
+    allowedTypes: new Set(["image/jpeg", "image/png", "image/webp"]),
+    maxBytes: options.maxBytes || 5 * 1024 * 1024,
+    kind: "image",
+  });
   return {
-    mimeType: metadata.mime_type,
-    dataUrl: `data:${metadata.mime_type};base64,${bytes.toString("base64")}`,
+    mimeType: result.mimeType,
+    dataUrl: `data:${result.mimeType};base64,${result.bytes.toString("base64")}`,
   };
+}
+
+export async function downloadWhatsAppAudio(options) {
+  return downloadWhatsAppMedia({
+    ...options,
+    allowedTypes: new Set([
+      "audio/ogg",
+      "audio/mpeg",
+      "audio/mp4",
+      "audio/mpga",
+      "audio/wav",
+      "audio/webm",
+      "audio/flac",
+    ]),
+    maxBytes: options.maxBytes || 10 * 1024 * 1024,
+    kind: "voice note",
+  });
 }
