@@ -220,7 +220,6 @@ const server = http.createServer(async (req, res) => {
       aiConfigured: Boolean(config.ai.apiKey && config.ai.models.length),
       imageUnderstanding: true,
       voiceNoteTranscription: true,
-      voiceNoteTranscription: true,
       telegramAdmin: telegramAdmin.ready,
       memoryAvailable: memory.ready,
       timestamp: new Date().toISOString(),
