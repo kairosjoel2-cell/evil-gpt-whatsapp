@@ -8,10 +8,12 @@ KAIROS is a private WhatsApp AI assistant built on the official WhatsApp Busines
 - HMAC-SHA256 webhook signature verification
 - Configurable multi-model fallback chain
 - Owner-number allowlist and per-number rate limiting
+- Text conversations and image understanding (JPG, PNG, WebP; maximum 5 MB)
 - Optional Supabase conversation history, disabled by default
 - Explicit memory opt-in with `/memory on`
 - Memory opt-out and history deletion with `/memory off`
 - Manual history deletion with `/clear`
+- Model list command `/models`
 - Health endpoint at `/health`
 
 The original Baileys-based implementation is preserved on the repository's `main` branch. The KAIROS branch uses the official Cloud API integration.
@@ -21,6 +23,7 @@ The original Baileys-based implementation is preserved on the repository's `main
 - Node.js 20+
 - A Meta app with WhatsApp Cloud API configured
 - A Vercel AI Gateway API key and at least one currently available model ID
+- At least one configured model that supports image input to use image understanding
 - Optional Supabase project for opt-in conversation memory
 
 ## Local setup
@@ -50,7 +53,7 @@ Set `AI_GATEWAY_API_KEY` and a comma-separated `KAIROS_MODELS` list, for example
 
 `KAIROS_MODELS=provider/preferred-model,provider/fallback-model`
 
-Use exact current IDs from the model catalogue. KAIROS tries each configured model in order and sends the first successful response. A provider/model failure is logged without exposing credentials or conversation content.
+Use exact current IDs from the model catalogue. KAIROS tries each configured model in order and sends the first successful response. For image understanding, ensure the primary model and at least one fallback support image input.
 
 Gateway documentation: https://vercel.com/docs/ai-gateway
 
@@ -65,10 +68,11 @@ Commands:
 - `/memory on` — enable conversation history for this number
 - `/memory off` — disable memory and delete that number's saved history
 - `/clear` — delete saved history
+- `/models` — show configured model order
 - `/help` — show commands
 
 ## Deployment
 
 Deploy as a persistent Node.js web service (for example, Render). Set all required environment variables in the host dashboard, use `npm install` as the install command and `npm start` as the start command. Configure the Meta webhook only after the service is reachable over HTTPS.
 
-Do not deploy until the required credentials, webhook subscription, allowlist, and model IDs have been configured and a test message succeeds.
+Do not deploy until the required credentials, webhook subscription, allowlist, model IDs, automated checks, and a live test message have been verified.
