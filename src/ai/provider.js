@@ -1,6 +1,14 @@
 const GATEWAY_URL = "https://ai-gateway.vercel.sh/v1/chat/completions";
 
-export async function generateReply({ apiKey, models, systemPrompt, userText, history = [] }) {
+export async function generateReply({
+  apiKey,
+  models,
+  systemPrompt,
+  userText,
+  history = [],
+  fetchImpl = fetch,
+  gatewayUrl = GATEWAY_URL,
+}) {
   const messages = [
     { role: "system", content: systemPrompt },
     ...history.map(({ role, content }) => ({ role, content })),
@@ -10,17 +18,13 @@ export async function generateReply({ apiKey, models, systemPrompt, userText, hi
   const failures = [];
   for (const model of models) {
     try {
-      const response = await fetch(GATEWAY_URL, {
+      const response = await fetchImpl(gatewayUrl, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          model,
-          messages,
-          temperature: 0.7,
-        }),
+        body: JSON.stringify({ model, messages, temperature: 0.7 }),
         signal: AbortSignal.timeout(45000),
       });
 
