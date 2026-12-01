@@ -33,6 +33,17 @@ test("extracts WhatsApp voice notes with their media metadata", () => {
   ]);
 });
 
+test("extracts incoming PDF document metadata", () => {
+  const payload = { entry: [{ changes: [{ value: { messages: [
+    { id: "doc1", from: "2348012345678", type: "document", document: {
+      id: "pdf-media", mime_type: "application/pdf", filename: "report.pdf", caption: "Summarise this",
+    } },
+  ] } }] }] };
+  assert.deepEqual(extractIncomingMessages(payload), [
+    { id: "doc1", from: "2348012345678", type: "document", mediaId: "pdf-media", mimeType: "application/pdf", filename: "report.pdf", caption: "Summarise this" },
+  ]);
+});
+
 test("verifies the Meta webhook challenge only for the correct token", () => {
   assert.equal(verifyWebhookChallenge("/webhook?hub.mode=subscribe&hub.verify_token=secret&hub.challenge=abc", "secret"), "abc");
   assert.equal(verifyWebhookChallenge("/webhook?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=abc", "secret"), null);
