@@ -89,29 +89,29 @@ async function handleIncoming(message) {
   }
   if (type === "text" && command === "/memory on") {
     if (!memory.ready) {
-      await reply(from, "Conversation memory isn't configured on this deployment yet.");
+      await reply(chatId, "Conversation memory isn't configured on this deployment yet.");
       return;
     }
     await memory.setEnabled(from, true);
-    await reply(from, "Conversation memory is now on for this number. You can turn it off or clear it anytime with /memory off or /clear.");
+    await reply(chatId, "Conversation memory is now on for this number. You can turn it off or clear it anytime with /memory off or /clear.");
     return;
   }
   if (type === "text" && command === "/memory off") {
     if (!memory.ready) {
-      await reply(from, "Conversation memory isn't configured on this deployment.");
+      await reply(chatId, "Conversation memory isn't configured on this deployment.");
       return;
     }
     await memory.setEnabled(from, false);
-    await reply(from, "Conversation memory is off, and the saved conversation history for this number has been cleared.");
+    await reply(chatId, "Conversation memory is off, and the saved conversation history for this number has been cleared.");
     return;
   }
   if (type === "text" && command === "/clear") {
     if (!memory.ready) {
-      await reply(from, "There is no configured memory store to clear.");
+      await reply(chatId, "There is no configured memory store to clear.");
       return;
     }
     await memory.clear(from);
-    await reply(from, "Saved conversation history cleared.");
+    await reply(chatId, "Saved conversation history cleared.");
     return;
   }
 
@@ -127,7 +127,7 @@ async function handleIncoming(message) {
       ];
     } catch (error) {
       console.error("[WHATSAPP] Image retrieval failed:", error.message);
-      await reply(from, error.message || "I couldn't read that image. Please try sending it again.");
+      await reply(chatId, error.message || "I couldn't read that image. Please try sending it again.");
       return;
     }
   }
@@ -144,7 +144,7 @@ async function handleIncoming(message) {
       console.log("[AUDIO] Voice note transcribed" + (transcript.language ? " (" + transcript.language + ")" : "") + ".");
     } catch (error) {
       console.error("[WHATSAPP] Voice note processing failed:", error.message);
-      await reply(from, error.message || "I couldn't understand that voice note. Please try sending it again.");
+      await reply(chatId, error.message || "I couldn't understand that voice note. Please try sending it again.");
       return;
     }
   }
@@ -160,7 +160,7 @@ async function handleIncoming(message) {
       console.log("[DOCUMENT] PDF text extracted from " + extracted.pageCount + " page(s).");
     } catch (error) {
       console.error("[WHATSAPP] PDF processing failed:", error.message);
-      await reply(from, error.message || "I couldn't read that PDF. Please try sending it again.");
+      await reply(chatId, error.message || "I couldn't read that PDF. Please try sending it again.");
       return;
     }
   }
@@ -197,7 +197,7 @@ async function handleIncoming(message) {
     await reply(chatId, result.text);
   } catch (error) {
     console.error("[AI] All model attempts failed:", error.failures || error.message);
-    await reply(from, "I'm having trouble reaching my AI models right now. Please try again shortly.");
+    await reply(chatId, "I'm having trouble reaching my AI models right now. Please try again shortly.");
   }
 }
 
