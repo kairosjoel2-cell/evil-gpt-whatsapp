@@ -38,7 +38,9 @@ export function createTelegramAdmin({
     if (!ready || !persistenceReady) return;
     const saved = await settingsStore.getModels();
     if (Array.isArray(saved) && saved.length > 0) {
-      activeModels = saved;
+      const allowed = new Set(defaultModels);
+      const safeModels = [...new Set(saved.filter((model) => typeof model === "string" && allowed.has(model)))];
+      if (safeModels.length > 0) activeModels = safeModels;
     }
   }
 
