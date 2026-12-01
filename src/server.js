@@ -2,7 +2,7 @@ import http from "node:http";
 import config from "./config.js";
 import { generateReply } from "./ai/provider.js";
 import { createMemoryStore } from "./memory/store.js";
-import { sendWhatsAppText } from "./whatsapp/cloud-api.js";
+import { sendWhatsAppText, downloadWhatsAppImage } from "./whatsapp/cloud-api.js";
 import { verifyWebhookChallenge, verifyWebhookSignature, extractIncomingMessages } from "./whatsapp/webhook.js";
 
 const memory = createMemoryStore(config.memory);
@@ -64,7 +64,7 @@ async function reply(to, text) {
 }
 
 async function handleIncoming(message) {
-  const { id, from, text } = message;
+  const { id, from, type, text = "", mediaId, caption = "" } = message;
   if (!isAllowed(from)) return;
   if (id && seenMessageIds.has(id)) return;
   if (id) {
@@ -77,16 +77,16 @@ async function handleIncoming(message) {
   }
 
   const command = text.trim().toLowerCase();
-  if (command === "/help") {
-    await reply(from, "I'm KAIROS, your personal AI assistant. Send me a message to chat. Commands: /models, /memory on, /memory off, /clear, /help.");
+  if (type === "text" && command === "/help") {
+    await reply(from, "I'm KAIROS, your personal AI assistant. I can chat and analyse images. Commands: /models, /memory on, /memory off, /clear, /help.");
     return;
   }
-  if (command === "/models") {
+  if (type === "text" && command === "/models") {
     const list = config.ai.models.map((model, index) => `${index + 1}. ${model}`).join("\n");
     await reply(from, `Configured AI models (fallback order):\n${list}\nKAIROS tries the next model if the previous one is unavailable.`);
     return;
   }
-  if (command === "/memory on") {
+  if (type === "text" && command === "/memory on") {
     if (!memory.ready) {
       await reply(from, "Conversation memory isn't configured on this deployment yet.");
       return;
@@ -95,7 +95,7 @@ async function handleIncoming(message) {
     await reply(from, "Conversation memory is now on for this number. You can turn it off or clear it anytime with /memory off or /clear.");
     return;
   }
-  if (command === "/memory off") {
+  if (type === "text" && command === "/memory off") {
     if (!memory.ready) {
       await reply(from, "Conversation memory isn't configured on this deployment.");
       return;
@@ -104,7 +104,7 @@ async function handleIncoming(message) {
     await reply(from, "Conversation memory is off, and the saved conversation history for this number has been cleared.");
     return;
   }
-  if (command === "/clear") {
+  if (type === "text" && command === "/clear") {
     if (!memory.ready) {
       await reply(from, "There is no configured memory store to clear.");
       return;
@@ -112,6 +112,27 @@ async function handleIncoming(message) {
     await memory.clear(from);
     await reply(from, "Saved conversation history cleared.");
     return;
+  }
+
+  let userText = text;
+  let userContent = text;
+  if (type === "image") {
+    try {
+      const image = await downloadWhatsAppImage({
+        accessToken: config.whatsapp.accessToken,
+        graphApiVersion: config.whatsapp.graphApiVersion,
+        mediaId,
+      });
+      userText = caption || "Please describe and analyse the image I sent.";
+      userContent = [
+        { type: "text", text: userText },
+        { type: "image_url", image_url: { url: image.dataUrl, detail: "auto" } },
+      ];
+    } catch (error) {
+      console.error("[WHATSAPP] Image retrieval failed:", error.message);
+      await reply(from, error.message || "I couldn't read that image. Please try sending it again.");
+      return;
+    }
   }
 
   let history = [];
@@ -130,12 +151,13 @@ async function handleIncoming(message) {
       apiKey: config.ai.apiKey,
       models: config.ai.models,
       systemPrompt: config.ai.systemPrompt,
-      userText: text,
+      userText,
+      userContent,
       history,
     });
     if (memoryEnabled) {
       try {
-        await memory.saveMessage(from, "user", text);
+        await memory.saveMessage(from, "user", type === "image" ? `[Image received] ${userText}` : userText);
         await memory.saveMessage(from, "assistant", result.text);
       } catch (error) {
         console.error("[MEMORY] Save failed:", error.message);
@@ -172,6 +194,7 @@ const server = http.createServer(async (req, res) => {
       service: "kairos-whatsapp-agent",
       whatsappConfigured: Boolean(config.whatsapp.accessToken && config.whatsapp.phoneNumberId),
       aiConfigured: Boolean(config.ai.apiKey && config.ai.models.length),
+      imageUnderstanding: true,
       memoryAvailable: memory.ready,
       timestamp: new Date().toISOString(),
     });
