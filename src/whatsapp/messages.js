@@ -4,10 +4,22 @@ export function extractIncomingMessages(payload) {
     for (const change of entry?.changes || []) {
       const value = change?.value;
       for (const message of value?.messages || []) {
-        if (message?.type !== "text") continue;
-        const text = message?.text?.body?.trim();
         const from = String(message?.from || "").replace(/\\D/g, "");
-        if (from && text) messages.push({ id: message.id, from, text });
+        if (!from || !message?.id) continue;
+
+        if (message.type === "text") {
+          const text = message.text?.body?.trim();
+          if (text) messages.push({ id: message.id, from, type: "text", text });
+        } else if (message.type === "image" && message.image?.id) {
+          messages.push({
+            id: message.id,
+            from,
+            type: "image",
+            mediaId: message.image.id,
+            mimeType: message.image.mime_type || "image/jpeg",
+            caption: message.image.caption?.trim() || "",
+          });
+        }
       }
     }
   }
