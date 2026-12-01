@@ -13,7 +13,8 @@ export function createModelSettingsStore({
   fetchImpl = fetch,
 }) {
   const ready = Boolean(supabaseUrl && serviceRoleKey);
-  const tableUrl = ready ? `${supabaseUrl.replace(/\\/$/, "")}/rest/v1/kairos_settings` : "";
+  const cleanUrl = supabaseUrl?.endsWith("/") ? supabaseUrl.slice(0, -1) : supabaseUrl;
+  const tableUrl = ready ? `${cleanUrl}/rest/v1/kairos_settings` : "";
 
   async function request(options = {}) {
     if (!ready) throw new Error("Persistent model settings are not configured.");
