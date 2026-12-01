@@ -29,7 +29,7 @@ test("verifies the Meta webhook challenge only for the correct token", () => {
 });
 
 test("verifies webhook HMAC signatures", () => {
-  const body = Buffer.from("{\\"object\\":\\"whatsapp_business_account\\"}");
+  const body = Buffer.from('{"object":"whatsapp_business_account"}');
   const secret = "test-secret";
   const signature = "sha256=" + createHmac("sha256", secret).update(body).digest("hex");
   assert.equal(verifyWebhookSignature(body, signature, secret), true);
