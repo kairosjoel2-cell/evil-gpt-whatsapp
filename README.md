@@ -9,11 +9,13 @@ KAIROS is a private WhatsApp AI assistant built on the official WhatsApp Busines
 - Configurable multi-model fallback chain
 - Owner-number allowlist and per-number rate limiting
 - Text conversations and image understanding (JPG, PNG, WebP; maximum 5 MB)
+- Optional Telegram owner admin with a secret-verified webhook
+- Telegram commands: `/status`, `/models`, `/use 2`, `/help`
 - Optional Supabase conversation history, disabled by default
 - Explicit memory opt-in with `/memory on`
 - Memory opt-out and history deletion with `/memory off`
 - Manual history deletion with `/clear`
-- Model list command `/models`
+- WhatsApp model list command `/models`
 - Health endpoint at `/health`
 
 The original Baileys-based implementation is preserved on the repository's `main` branch. The KAIROS branch uses the official Cloud API integration.
@@ -24,6 +26,7 @@ The original Baileys-based implementation is preserved on the repository's `main
 - A Meta app with WhatsApp Cloud API configured
 - A Vercel AI Gateway API key and at least one currently available model ID
 - At least one configured model that supports image input to use image understanding
+- Optional Telegram bot created with BotFather
 - Optional Supabase project for opt-in conversation memory
 
 ## Local setup
@@ -37,7 +40,7 @@ The original Baileys-based implementation is preserved on the repository's `main
 
 Do not commit `.env`, access tokens, app secrets, or Supabase service-role keys.
 
-## Meta webhook
+## Meta WhatsApp webhook
 
 Configure the callback URL as:
 
@@ -57,6 +60,23 @@ Use exact current IDs from the model catalogue. KAIROS tries each configured mod
 
 Gateway documentation: https://vercel.com/docs/ai-gateway
 
+## Telegram admin (optional)
+
+Create a Telegram bot using BotFather. Set all three values in the host environment:
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_ADMIN_CHAT_ID` — your numeric Telegram user/chat ID
+- `TELEGRAM_WEBHOOK_SECRET` — a random secret string
+
+Set the Telegram webhook to `https://YOUR_PUBLIC_HOST/telegram/webhook` and configure the same secret using Telegram's `secret_token` webhook option. The handler checks both the sender ID and chat ID against the configured admin ID.
+
+Commands:
+- `/status` — admin connection and current primary model
+- `/models` — show the model fallback order
+- `/use 2` — move the second listed model to primary
+- `/help` — show commands
+
+Model order changes are in-memory and reset when the service restarts; update `KAIROS_MODELS` in the host environment to make a new default permanent.
+
 ## Optional Supabase memory
 
 1. Run `supabase/schema.sql` in the Supabase SQL editor.
@@ -73,6 +93,6 @@ Commands:
 
 ## Deployment
 
-Deploy as a persistent Node.js web service (for example, Render). Set all required environment variables in the host dashboard, use `npm install` as the install command and `npm start` as the start command. Configure the Meta webhook only after the service is reachable over HTTPS.
+Deploy as a persistent Node.js web service (for example, Render). Set all required environment variables in the host dashboard, use `npm install` as the install command and `npm start` as the start command. Configure webhooks only after the service is reachable over HTTPS.
 
-Do not deploy until the required credentials, webhook subscription, allowlist, model IDs, automated checks, and a live test message have been verified.
+Do not deploy until the required credentials, webhook subscriptions, allowlist, model IDs, automated checks, and live test messages have been verified.
