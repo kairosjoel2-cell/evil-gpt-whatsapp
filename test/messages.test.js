@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { extractIncomingMessages } from "../src/whatsapp/messages.js";
-import { verifyWebhookChallenge, verifyWebhookSignature } from "../src/whatsapp/webhook.js";
 
 test("extracts text messages and ignores unsupported message types", () => {
   const payload = { entry: [{ changes: [{ value: { messages: [
