@@ -31,6 +31,7 @@ const config = {
   ai: {
     apiKey: required("AI_GATEWAY_API_KEY"),
     models: csv(required("KAIROS_MODELS")),
+    transcriptionModel: process.env.KAIROS_TRANSCRIPTION_MODEL?.trim() || "openai/gpt-transcribe",
     systemPrompt: process.env.KAIROS_SYSTEM_PROMPT ||
       "You are KAIROS, a thoughtful, capable personal AI assistant. Be accurate, clear, respectful, and concise. If you are unsure, say so. Never claim to have performed an action you did not perform.",
   },
