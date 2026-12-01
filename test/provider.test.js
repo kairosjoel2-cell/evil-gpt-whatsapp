@@ -27,3 +27,30 @@ test("tries the next configured provider model after a failure", async () => {
   assert.deepEqual(attempted, ["provider/primary", "provider/fallback"]);
   assert.deepEqual(result, { text: "KAIROS is online.", model: "provider/fallback" });
 });
+
+test("passes multimodal image content to the selected model", async () => {
+  let sentMessages;
+  const fetchImpl = async (_url, options) => {
+    sentMessages = JSON.parse(options.body).messages;
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: "This image shows a landscape." } }],
+    }), { status: 200 });
+  };
+  const userContent = [
+    { type: "text", text: "Describe this." },
+    { type: "image_url", image_url: { url: "data:image/jpeg;base64,ZmFrZQ==", detail: "auto" } },
+  ];
+
+  const result = await generateReply({
+    apiKey: "test-key",
+    models: ["provider/vision-model"],
+    systemPrompt: "Describe images.",
+    userText: "Describe this.",
+    userContent,
+    fetchImpl,
+    gatewayUrl: "https://gateway.test/v1/chat/completions",
+  });
+
+  assert.equal(sentMessages.at(-1).content[1].image_url.url, "data:image/jpeg;base64,ZmFrZQ==");
+  assert.equal(result.text, "This image shows a landscape.");
+});
