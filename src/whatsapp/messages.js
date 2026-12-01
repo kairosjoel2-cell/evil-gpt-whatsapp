@@ -28,6 +28,17 @@ export function extractIncomingMessages(payload) {
             mimeType: message.audio.mime_type || "audio/ogg",
           });
         }
+        else if (message.type === "document" && message.document?.id) {
+          messages.push({
+            id: message.id,
+            from,
+            type: "document",
+            mediaId: message.document.id,
+            mimeType: message.document.mime_type || "application/octet-stream",
+            filename: message.document.filename || "document",
+            caption: message.document.caption?.trim() || "",
+          });
+        }
       }
     }
   }
