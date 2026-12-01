@@ -16,6 +16,8 @@ export function createWhatsAppClient({ authPath, clientId = "kairos", onMessage 
   let qr = null;
   let state = "starting";
   let ready = false;
+  const publicBaseUrl = process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.PORT || 3000}`;
+  const normalizedBaseUrl = publicBaseUrl.endsWith("/") ? publicBaseUrl.slice(0, -1) : publicBaseUrl;
 
   const client = new Client({
     authStrategy: new LocalAuth({ clientId, dataPath: resolvedAuthPath }),
@@ -88,7 +90,7 @@ export function createWhatsAppClient({ authPath, clientId = "kairos", onMessage 
 
   return {
     pairingToken,
-    pairingUrl: `${(process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\\/$/, "")}/pairing?token=${pairingToken}`,
+    pairingUrl: `${normalizedBaseUrl}/pairing?token=${pairingToken}`,
     get ready() { return ready; },
     get state() { return state; },
     async initialize() {
