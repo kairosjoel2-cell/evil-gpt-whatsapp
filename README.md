@@ -8,7 +8,7 @@ KAIROS is a private WhatsApp AI assistant built on the official WhatsApp Busines
 - HMAC-SHA256 webhook signature verification
 - Configurable multi-model fallback chain
 - Owner-number allowlist and per-number rate limiting
-- Text conversations and image understanding (JPG, PNG, WebP; maximum 5 MB)
+- Text conversations, image understanding (JPG, PNG, WebP; maximum 5 MB), and voice-note transcription (maximum 10 MB)
 - Optional Telegram owner admin with a secret-verified webhook
 - Telegram commands: `/status`, `/models`, `/use 2`, `/help`
 - Optional Supabase conversation history, disabled by default
@@ -22,10 +22,11 @@ The original Baileys-based implementation is preserved on the repository's `main
 
 ## Requirements
 
-- Node.js 20+
+- Node.js 22+
 - A Meta app with WhatsApp Cloud API configured
 - A Vercel AI Gateway API key and at least one currently available model ID
 - At least one configured model that supports image input to use image understanding
+- A supported AI Gateway transcription model (default: `openai/gpt-transcribe`) for voice notes
 - Optional Telegram bot created with BotFather
 - Optional Supabase project for opt-in conversation memory
 
@@ -56,7 +57,7 @@ Set `AI_GATEWAY_API_KEY` and a comma-separated `KAIROS_MODELS` list, for example
 
 `KAIROS_MODELS=provider/preferred-model,provider/fallback-model`
 
-Use exact current IDs from the model catalogue. KAIROS tries each configured model in order and sends the first successful response. For image understanding, ensure the primary model and at least one fallback support image input.
+Use exact current IDs from the model catalogue. KAIROS tries each configured model in order and sends the first successful response. For image understanding, ensure the primary model and at least one fallback support image input. Set `KAIROS_TRANSCRIPTION_MODEL` to a supported AI Gateway transcription model if you want to change the voice-note transcription model.
 
 Gateway documentation: https://vercel.com/docs/ai-gateway
 
