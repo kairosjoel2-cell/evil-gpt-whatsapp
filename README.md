@@ -12,8 +12,9 @@ KAIROS is a private WhatsApp AI assistant built on the official WhatsApp Busines
 - WhatsApp voice-note transcription (maximum 10 MB)
 - Selectable-text PDF reading (maximum 10 MB, 40 pages, and 60,000 extracted characters)
 - Optional Telegram owner admin with a secret-verified webhook
-- Telegram commands: `/status`, `/models`, `/use 2`, `/help`
+- Telegram commands: `/status`, `/models`, `/fallbacks`, `/use 2`, `/resetmodels`, `/help`
 - Optional Supabase conversation history, disabled by default
+- Persistent Telegram model preferences in Supabase (when Supabase credentials are configured)
 - Explicit memory opt-in with `/memory on`
 - Memory opt-out and history deletion with `/memory off`
 - Manual history deletion with `/clear`
@@ -77,15 +78,17 @@ Commands:
 - `/status` — admin connection and current primary model
 - `/models` — show the model fallback order
 - `/use 2` — move the second listed model to primary
+- `/fallbacks` — alias for `/models`
+- `/resetmodels` — restore the environment model order
 - `/help` — show commands
 
-Model order changes are in-memory and reset when the service restarts; update `KAIROS_MODELS` in the host environment to make a new default permanent.
+Model order changes are saved in `kairos_settings` and restored after restarts when Supabase credentials are configured. Run the updated `supabase/schema.sql` once to create the settings table. Without Supabase settings storage, model changes last only until restart. `/resetmodels` restores the environment default order.
 
 ## Optional Supabase memory
 
 1. Run `supabase/schema.sql` in the Supabase SQL editor.
 2. Set `MEMORY_FEATURE_ENABLED=true`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY`.
-3. The service-role key must only exist in server-side environment variables.
+3. The service-role key must only exist in server-side environment variables. The same Supabase URL and service-role key also enable persistent Telegram model preferences; this does not require conversation memory to be enabled.
 4. Each allowed user must explicitly send `/memory on` before their conversation history is stored.
 
 Commands:
