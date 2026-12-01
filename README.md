@@ -1,1 +1,74 @@
-# evil-gpt-whatsapp
+# KAIROS — WhatsApp Personal AI Assistant
+
+KAIROS is a private WhatsApp AI assistant built on the official WhatsApp Business Platform (Cloud API). It uses Vercel AI Gateway as a unified route to models from multiple providers, with ordered model fallback.
+
+## Current capabilities
+
+- Official WhatsApp Cloud API webhook and outbound messaging
+- HMAC-SHA256 webhook signature verification
+- Configurable multi-model fallback chain
+- Owner-number allowlist and per-number rate limiting
+- Optional Supabase conversation history, disabled by default
+- Explicit memory opt-in with `/memory on`
+- Memory opt-out and history deletion with `/memory off`
+- Manual history deletion with `/clear`
+- Health endpoint at `/health`
+
+The original Baileys-based implementation is preserved on the repository's `main` branch. The KAIROS branch uses the official Cloud API integration.
+
+## Requirements
+
+- Node.js 20+
+- A Meta app with WhatsApp Cloud API configured
+- A Vercel AI Gateway API key and at least one currently available model ID
+- Optional Supabase project for opt-in conversation memory
+
+## Local setup
+
+1. Copy `.env.example` to `.env`.
+2. Fill in the Meta WhatsApp credentials and webhook settings.
+3. Create an AI Gateway key and set `KAIROS_MODELS` to current model IDs from the [AI Gateway model catalogue](https://vercel.com/ai-gateway/models). Put the preferred model first and fallback models after it.
+4. Set `ALLOWED_PHONE_NUMBERS` to the owner's WhatsApp number(s), digits only with country code.
+5. Install dependencies with `npm install`.
+6. Start with `npm start`.
+
+Do not commit `.env`, access tokens, app secrets, or Supabase service-role keys.
+
+## Meta webhook
+
+Configure the callback URL as:
+
+`https://YOUR_PUBLIC_HOST/webhook`
+
+Use the exact `WHATSAPP_VERIFY_TOKEN` value as the Meta webhook verify token. Subscribe the WhatsApp product to the `messages` webhook field. Set `META_APP_SECRET` to the app secret so POST requests are signature-verified.
+
+The configured Graph API version must be a version currently supported by Meta. Set it explicitly in the deployment environment rather than relying on a hard-coded version.
+
+## AI model routing
+
+Set `AI_GATEWAY_API_KEY` and a comma-separated `KAIROS_MODELS` list, for example:
+
+`KAIROS_MODELS=provider/preferred-model,provider/fallback-model`
+
+Use exact current IDs from the model catalogue. KAIROS tries each configured model in order and sends the first successful response. A provider/model failure is logged without exposing credentials or conversation content.
+
+Gateway documentation: https://vercel.com/docs/ai-gateway
+
+## Optional Supabase memory
+
+1. Run `supabase/schema.sql` in the Supabase SQL editor.
+2. Set `MEMORY_FEATURE_ENABLED=true`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY`.
+3. The service-role key must only exist in server-side environment variables.
+4. Each allowed user must explicitly send `/memory on` before their conversation history is stored.
+
+Commands:
+- `/memory on` — enable conversation history for this number
+- `/memory off` — disable memory and delete that number's saved history
+- `/clear` — delete saved history
+- `/help` — show commands
+
+## Deployment
+
+Deploy as a persistent Node.js web service (for example, Render). Set all required environment variables in the host dashboard, use `npm install` as the install command and `npm start` as the start command. Configure the Meta webhook only after the service is reachable over HTTPS.
+
+Do not deploy until the required credentials, webhook subscription, allowlist, and model IDs have been configured and a test message succeeds.
