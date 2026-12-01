@@ -22,11 +22,8 @@ const config = {
   port: Number(process.env.PORT || 3000),
   nodeEnv: process.env.NODE_ENV || "development",
   whatsapp: {
-    accessToken: required("WHATSAPP_ACCESS_TOKEN"),
-    phoneNumberId: required("WHATSAPP_PHONE_NUMBER_ID"),
-    verifyToken: required("WHATSAPP_VERIFY_TOKEN"),
-    appSecret: required("META_APP_SECRET"),
-    graphApiVersion: required("WHATSAPP_GRAPH_API_VERSION"),
+    authPath: process.env.WHATSAPP_SESSION_PATH?.trim() || ".wwebjs_auth",
+    clientId: process.env.WHATSAPP_CLIENT_ID?.trim() || "kairos",
   },
   ai: {
     apiKey: required("AI_GATEWAY_API_KEY"),
