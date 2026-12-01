@@ -8,7 +8,9 @@ KAIROS is a private WhatsApp AI assistant built on the official WhatsApp Busines
 - HMAC-SHA256 webhook signature verification
 - Configurable multi-model fallback chain
 - Owner-number allowlist and per-number rate limiting
-- Text conversations, image understanding (JPG, PNG, WebP; maximum 5 MB), and voice-note transcription (maximum 10 MB), and selectable-text PDF reading (maximum 10 MB and 40 pages)
+- Text conversations and image understanding (JPG, PNG, WebP; maximum 5 MB)
+- WhatsApp voice-note transcription (maximum 10 MB)
+- Selectable-text PDF reading (maximum 10 MB, 40 pages, and 60,000 extracted characters)
 - Optional Telegram owner admin with a secret-verified webhook
 - Telegram commands: `/status`, `/models`, `/use 2`, `/help`
 - Optional Supabase conversation history, disabled by default
