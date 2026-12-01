@@ -10,9 +10,10 @@
   },
   "dependencies": {
     "@ai-sdk/gateway": "4.0.159",
+    "pdfjs-dist": "6.5.438",
     "ai": "7.0.186"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13.0"
   }
 }
