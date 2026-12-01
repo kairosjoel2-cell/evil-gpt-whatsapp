@@ -8,6 +8,7 @@ import { verifyWebhookChallenge, verifyWebhookSignature, extractIncomingMessages
 const memory = createMemoryStore(config.memory);
 const seenMessageIds = new Set();
 const rateBuckets = new Map();
+const processingByPhone = new Map();
 
 function sendJson(res, status, payload) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -18,16 +19,20 @@ function readBody(req, maxBytes = 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let tooLarge = false;
     req.on("data", (chunk) => {
       size += chunk.length;
       if (size > maxBytes) {
-        reject(new Error("Request body is too large."));
-        req.destroy();
+        tooLarge = true;
+        chunks.length = 0;
         return;
       }
-      chunks.push(chunk);
+      if (!tooLarge) chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("end", () => {
+      if (tooLarge) reject(new Error("Request body is too large."));
+      else resolve(Buffer.concat(chunks));
+    });
     req.on("error", reject);
   });
 }
@@ -73,7 +78,12 @@ async function handleIncoming(message) {
 
   const command = text.trim().toLowerCase();
   if (command === "/help") {
-    await reply(from, "I'm KAIROS, your personal AI assistant. Send me a message to chat. Commands: /memory on, /memory off, /clear, /help.");
+    await reply(from, "I'm KAIROS, your personal AI assistant. Send me a message to chat. Commands: /models, /memory on, /memory off, /clear, /help.");
+    return;
+  }
+  if (command === "/models") {
+    const list = config.ai.models.map((model, index) => `${index + 1}. ${model}`).join("\n");
+    await reply(from, `Configured AI models (fallback order):\n${list}\nKAIROS tries the next model if the previous one is unavailable.`);
     return;
   }
   if (command === "/memory on") {
@@ -139,6 +149,20 @@ async function handleIncoming(message) {
   }
 }
 
+function enqueueIncoming(message) {
+  const previous = processingByPhone.get(message.from) || Promise.resolve();
+  const next = previous
+    .catch(() => {})
+    .then(() => handleIncoming(message))
+    .catch((error) => {
+      console.error("[WHATSAPP] Message processing failed:", error.message);
+    })
+    .finally(() => {
+      if (processingByPhone.get(message.from) === next) processingByPhone.delete(message.from);
+    });
+  processingByPhone.set(message.from, next);
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
 
@@ -188,11 +212,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     sendJson(res, 200, { received: true });
-    for (const message of extractIncomingMessages(payload)) {
-      void handleIncoming(message).catch((error) => {
-        console.error("[WHATSAPP] Message processing failed:", error.message);
-      });
-    }
+    for (const message of extractIncomingMessages(payload)) enqueueIncoming(message);
     return;
   }
 
