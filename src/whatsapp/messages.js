@@ -27,8 +27,7 @@ export function extractIncomingMessages(payload) {
             mediaId: message.audio.id,
             mimeType: message.audio.mime_type || "audio/ogg",
           });
-        }
-        else if (message.type === "document" && message.document?.id) {
+        } else if (message.type === "document" && message.document?.id) {
           messages.push({
             id: message.id,
             from,
