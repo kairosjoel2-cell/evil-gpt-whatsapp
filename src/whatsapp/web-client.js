@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { Client, LocalAuth } from "whatsapp-web.js";
+import whatsappWeb from "whatsapp-web.js";
+const { Client, LocalAuth } = whatsappWeb;
 import QRCode from "qrcode";
 
 const MIME_TYPES = {
