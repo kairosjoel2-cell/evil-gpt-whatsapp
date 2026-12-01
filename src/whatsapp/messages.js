@@ -19,6 +19,14 @@ export function extractIncomingMessages(payload) {
             mimeType: message.image.mime_type || "image/jpeg",
             caption: message.image.caption?.trim() || "",
           });
+        } else if (message.type === "audio" && message.audio?.id) {
+          messages.push({
+            id: message.id,
+            from,
+            type: "audio",
+            mediaId: message.audio.id,
+            mimeType: message.audio.mime_type || "audio/ogg",
+          });
         }
       }
     }
