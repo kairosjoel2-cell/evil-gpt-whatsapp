@@ -2,10 +2,12 @@ import http from "node:http";
 import config from "./config.js";
 import { generateReply } from "./ai/provider.js";
 import { createMemoryStore } from "./memory/store.js";
+import { createTelegramAdmin } from "./telegram/admin.js";
 import { sendWhatsAppText, downloadWhatsAppImage } from "./whatsapp/cloud-api.js";
 import { verifyWebhookChallenge, verifyWebhookSignature, extractIncomingMessages } from "./whatsapp/webhook.js";
 
 const memory = createMemoryStore(config.memory);
+const telegramAdmin = createTelegramAdmin({ ...config.telegram, initialModels: config.ai.models });
 const seenMessageIds = new Set();
 const rateBuckets = new Map();
 const processingByPhone = new Map();
@@ -82,7 +84,7 @@ async function handleIncoming(message) {
     return;
   }
   if (type === "text" && command === "/models") {
-    const list = config.ai.models.map((model, index) => `${index + 1}. ${model}`).join("\n");
+    const list = telegramAdmin.getModels().map((model, index) => `${index + 1}. ${model}`).join("\n");
     await reply(from, `Configured AI models (fallback order):\n${list}\nKAIROS tries the next model if the previous one is unavailable.`);
     return;
   }
@@ -149,7 +151,7 @@ async function handleIncoming(message) {
   try {
     const result = await generateReply({
       apiKey: config.ai.apiKey,
-      models: config.ai.models,
+      models: telegramAdmin.getModels(),
       systemPrompt: config.ai.systemPrompt,
       userText,
       userContent,
@@ -195,6 +197,7 @@ const server = http.createServer(async (req, res) => {
       whatsappConfigured: Boolean(config.whatsapp.accessToken && config.whatsapp.phoneNumberId),
       aiConfigured: Boolean(config.ai.apiKey && config.ai.models.length),
       imageUnderstanding: true,
+      telegramAdmin: telegramAdmin.ready,
       memoryAvailable: memory.ready,
       timestamp: new Date().toISOString(),
     });
@@ -239,12 +242,43 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === "POST" && url.pathname === "/telegram/webhook") {
+    if (!telegramAdmin.ready) {
+      sendJson(res, 404, { error: "Telegram admin is not enabled." });
+      return;
+    }
+    if (req.headers["x-telegram-bot-api-secret-token"] !== config.telegram.webhookSecret) {
+      sendJson(res, 401, { error: "Invalid Telegram webhook secret." });
+      return;
+    }
+    let rawBody;
+    try {
+      rawBody = await readBody(req, 256 * 1024);
+    } catch {
+      sendJson(res, 413, { error: "Request body too large." });
+      return;
+    }
+    let update;
+    try {
+      update = JSON.parse(rawBody.toString("utf8"));
+    } catch {
+      sendJson(res, 400, { error: "Invalid JSON payload." });
+      return;
+    }
+    sendJson(res, 200, { received: true });
+    void telegramAdmin.handleUpdate(update).catch((error) => {
+      console.error("[TELEGRAM] Admin command failed:", error.message);
+    });
+    return;
+  }
+
   sendJson(res, 404, { error: "Not found." });
 });
 
 server.listen(config.port, "0.0.0.0", () => {
   console.log(`[KAIROS] WhatsApp agent listening on port ${config.port}`);
   console.log(`[KAIROS] AI model fallback chain configured with ${config.ai.models.length} model(s)`);
+  console.log(`[KAIROS] Telegram admin: ${telegramAdmin.ready ? "enabled" : "disabled"}`);
   console.log(`[KAIROS] Memory feature: ${memory.ready ? "available (user opt-in)" : "disabled"}`);
 });
 
