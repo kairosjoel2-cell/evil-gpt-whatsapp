@@ -32,7 +32,7 @@ export async function extractPdfText(
         .map((item) => typeof item.str === "string" ? item.str : "")
         .filter(Boolean)
         .join(" ")
-        .replace(/\\s+/g, " ")
+        .replace(/\s+/g, " ")
         .trim();
       if (pageText) {
         const remaining = maxTextLength - totalLength;
