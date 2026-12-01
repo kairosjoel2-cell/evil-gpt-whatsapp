@@ -23,6 +23,10 @@ KAIROS is a private WhatsApp AI assistant built on the official WhatsApp Busines
 
 The original Baileys-based implementation is preserved on the repository's `main` branch. The KAIROS branch uses the official Cloud API integration.
 
+## WhatsApp setup guide
+
+For the Meta app, phone number, credentials, webhook, and hosting environment setup, follow [META_SETUP.md](./META_SETUP.md). Keep all real credentials in the hosting provider's encrypted environment settings; never commit them to GitHub.
+
 ## Requirements
 
 - Node.js 22.13+
