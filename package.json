@@ -1,15 +1,21 @@
 {
-  "name": "evil-gpt-whatsapp",
-  "version": "1.0.0",
-  "main": "index.js",
+  "name": "kairos-whatsapp-agent",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/server.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node src/server.js",
+    "test": "node --test"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "^6.7.18",
-    "axios": "^1.7.9",
-    "pino": "^9.6.0",
-    "qrcode": "^1.5.4",
-    "qrcode-terminal": "^0.12.0"
+    "@ai-sdk/gateway": "4.0.159",
+    "pdfjs-dist": "6.5.438",
+    "ai": "7.0.186",
+    "whatsapp-web.js": "1.34.8",
+    "qrcode": "^1.5.4"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }
