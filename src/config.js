@@ -45,6 +45,10 @@ const config = {
     supabaseUrl: stripTrailingSlash(process.env.SUPABASE_URL),
     serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
   },
+  settings: {
+    supabaseUrl: stripTrailingSlash(process.env.SUPABASE_URL),
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+  },
   rateLimitPerMinute: Number(process.env.RATE_LIMIT_PER_MINUTE || 10),
 };
 
