@@ -252,7 +252,7 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 403, { error: "Pairing page access denied." });
       return;
     }
-    sendJson(res, 200, whatsappClient.getPairingQr());
+    sendJson(res, 200, await whatsappClient.getPairingQr());
     return;
   }
 
