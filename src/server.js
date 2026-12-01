@@ -5,11 +5,13 @@ import { transcribeVoiceNote } from "./ai/transcription.js";
 import { extractPdfText } from "./documents/pdf.js";
 import { createMemoryStore } from "./memory/store.js";
 import { createTelegramAdmin } from "./telegram/admin.js";
+import { createModelSettingsStore } from "./settings/model-store.js";
 import { sendWhatsAppText, downloadWhatsAppImage, downloadWhatsAppAudio, downloadWhatsAppPdf } from "./whatsapp/cloud-api.js";
 import { verifyWebhookChallenge, verifyWebhookSignature, extractIncomingMessages } from "./whatsapp/webhook.js";
 
 const memory = createMemoryStore(config.memory);
-const telegramAdmin = createTelegramAdmin({ ...config.telegram, initialModels: config.ai.models });
+const modelSettings = createModelSettingsStore(config.settings);
+const telegramAdmin = createTelegramAdmin({ ...config.telegram, initialModels: config.ai.models, settingsStore: modelSettings });
 const seenMessageIds = new Set();
 const rateBuckets = new Map();
 const processingByPhone = new Map();
@@ -243,6 +245,7 @@ const server = http.createServer(async (req, res) => {
       voiceNoteTranscription: true,
       pdfDocumentReading: true,
       telegramAdmin: telegramAdmin.ready,
+      persistentModelSettings: modelSettings.ready,
       memoryAvailable: memory.ready,
       timestamp: new Date().toISOString(),
     });
@@ -320,12 +323,26 @@ const server = http.createServer(async (req, res) => {
   sendJson(res, 404, { error: "Not found." });
 });
 
-server.listen(config.port, "0.0.0.0", () => {
-  console.log(`[KAIROS] WhatsApp agent listening on port ${config.port}`);
-  console.log(`[KAIROS] AI model fallback chain configured with ${config.ai.models.length} model(s)`);
-  console.log(`[KAIROS] Telegram admin: ${telegramAdmin.ready ? "enabled" : "disabled"}`);
-  console.log(`[KAIROS] Memory feature: ${memory.ready ? "available (user opt-in)" : "disabled"}`);
-});
+async function startServer() {
+  try {
+    await telegramAdmin.initialize();
+    if (telegramAdmin.getModels().join(",") !== config.ai.models.join(",")) {
+      console.log("[KAIROS] Restored saved model preferences from Supabase.");
+    }
+  } catch (error) {
+    console.error("[KAIROS] Could not load saved model preferences; using environment defaults:", error.message);
+  }
+
+  server.listen(config.port, "0.0.0.0", () => {
+    console.log(`[KAIROS] WhatsApp agent listening on port ${config.port}`);
+    console.log(`[KAIROS] AI model fallback chain configured with ${telegramAdmin.getModels().length} model(s)`);
+    console.log(`[KAIROS] Telegram admin: ${telegramAdmin.ready ? "enabled" : "disabled"}`);
+    console.log(`[KAIROS] Persistent model settings: ${modelSettings.ready ? "available" : "not configured"}`);
+    console.log(`[KAIROS] Memory feature: ${memory.ready ? "available (user opt-in)" : "disabled"}`);
+  });
+}
+
+void startServer();
 
 function shutdown(signal) {
   console.log(`[KAIROS] ${signal} received; shutting down.`);
