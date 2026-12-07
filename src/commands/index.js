@@ -2,8 +2,44 @@ const os = require("os");
 const crypto = require("crypto");
 const axios = require("axios");
 const QRCode = require("qrcode");
+const sharp = require("sharp");
+const { downloadMediaMessage, getContentType } = require("@whiskeysockets/baileys");
+const pino = require("pino");
 const { version } = require("../../package.json");
 const commands = {};
+
+function mediaTarget(msg) {
+  let message = msg.message || {};
+  if (message.ephemeralMessage?.message) message = message.ephemeralMessage.message;
+  if (message.imageMessage || message.stickerMessage) {
+    return { message, key: msg.key };
+  }
+  const type = getContentType(message);
+  const context = message[type]?.contextInfo;
+  let quoted = context?.quotedMessage;
+  if (!quoted) return null;
+  if (quoted.ephemeralMessage?.message) quoted = quoted.ephemeralMessage.message;
+  return {
+    message: quoted,
+    key: {
+      remoteJid: msg.key.remoteJid,
+      id: context.stanzaId,
+      participant: context.participant,
+      fromMe: false
+    }
+  };
+}
+
+async function downloadTarget(sock, target) {
+  if (!target?.message) throw new Error("Reply to an image or sticker first.");
+  return downloadMediaMessage(
+    { key: target.key, message: target.message },
+    "buffer",
+    {},
+    { logger: pino({ level: "silent" }), reuploadRequest: sock.updateMediaMessage }
+  );
+}
+
 const add = (names, config) => names.forEach(name => commands[name] = config);
 
 function calculate(expression) {
@@ -59,7 +95,8 @@ function calculate(expression) {
 add(["menu", "help"], { description: "Show command menu", run: async ({ sock, jid, prefix }) => {
   const groups = {
     "BOT": ["menu — command list", "alive — bot status", "ping — response speed", "runtime — uptime and memory", "owner — owner contact"],
-    "SMART TOOLS": ["calc <expression> — safe calculator", "define <word> — dictionary lookup", "weather <city> — live weather", "qr <text> — create a QR code", "uuid — generate a unique ID", "choose A | B | C — random picker"],
+    "SMART TOOLS": ["calc <expression> — safe calculator", "define <word> — dictionary lookup", "weather <city> — live weather", "qr <text> — create a QR code", "uuid — generate a unique ID", "choose A | B | C — random picker", "quote — original motivation"],
+    "MEDIA": ["sticker — turn a replied image into a sticker", "toimg — convert a replied sticker to PNG"],
     "GROUP": ["groupinfo — group details", "admins — list group admins", "poll question | option 1 | option 2 — create a poll"],
     "SETTINGS": ["prefix <symbol> — change this chat prefix", "welcome on|off — toggle group welcomes"]
   };
@@ -169,4 +206,20 @@ add(["quote"], { description: "Send an original motivational line", run: async (
   ];
   await sock.sendMessage(jid, { text: `✦ ${quotes[crypto.randomInt(quotes.length)]}\n\n— KAIROS MD` });
 }});
+
+add(["sticker", "s"], { description: "Convert a replied image to a sticker", run: async ({ sock, jid, msg }) => {
+  const target = mediaTarget(msg);
+  if (!target || !target.message.imageMessage) return sock.sendMessage(jid, { text: "Reply to an image with .sticker. Image stickers are supported in this build." }, { quoted: msg });
+  const input = await downloadTarget(sock, target);
+  const sticker = await sharp(input).rotate().resize(512, 512, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp({ quality: 82 }).toBuffer();
+  await sock.sendMessage(jid, { sticker }, { quoted: msg });
+}});
+add(["toimg", "toimage"], { description: "Convert a replied sticker to PNG", run: async ({ sock, jid, msg }) => {
+  const target = mediaTarget(msg);
+  if (!target || !target.message.stickerMessage) return sock.sendMessage(jid, { text: "Reply to a sticker with .toimg." }, { quoted: msg });
+  const input = await downloadTarget(sock, target);
+  const image = await sharp(input).png().toBuffer();
+  await sock.sendMessage(jid, { image, caption: "Converted to PNG by KAIROS MD." }, { quoted: msg });
+}});
+
 module.exports = commands;
