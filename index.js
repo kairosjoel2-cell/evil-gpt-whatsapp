@@ -251,6 +251,20 @@ async function startBot() {
     }
   });
 
+  const { getChat } = require("./src/lib/store");
+  sock.ev.on("group-participants.update", async ({ id, participants, action }) => {
+    if (action !== "add") return;
+    const settings = await getChat(id).catch(() => null);
+    if (!settings?.welcome) return;
+    const group = await sock.groupMetadata(id).catch(() => null);
+    for (const participant of participants || []) {
+      await sock.sendMessage(id, {
+        text: `Welcome @${participant.split("@")[0]} to *${group?.subject || "the group"}*! Please read the group description and enjoy your stay. 💙`,
+        mentions: [participant]
+      }).catch(error => console.error("[WELCOME]", error.message));
+    }
+  });
+
   const { handleMessage } = require("./src/lib/command-handler");
   sock.ev.on("messages.upsert", async ({ messages, type }) => {
     if (type !== "notify") return;
