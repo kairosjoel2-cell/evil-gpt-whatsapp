@@ -12,15 +12,19 @@ const fs = require("fs/promises");
 
 async function getWhatsAppWebVersion() {
   try {
-    const response = await axios.get("https://web.whatsapp.com/sw.js", {
-      timeout: 12000,
+    const response = await axios.get("https://web.whatsapp.com/", {
+      timeout: 15000,
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept": "text/javascript, application/javascript, */*;q=0.9",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
-        "Sec-Fetch-Dest": "script",
-        "Sec-Fetch-Mode": "no-cors",
-        "Sec-Fetch-Site": "same-origin"
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
+        "Upgrade-Insecure-Requests": "1",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "none",
+        "Sec-Fetch-User": "?1"
       }
     });
     const match = String(response.data).match(/["']?client_revision["']?\s*:\s*(\d+)/);
