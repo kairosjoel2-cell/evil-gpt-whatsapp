@@ -1,13 +1,67 @@
 const os = require("os");
+const crypto = require("crypto");
+const axios = require("axios");
+const QRCode = require("qrcode");
 const { version } = require("../../package.json");
 const commands = {};
 const add = (names, config) => names.forEach(name => commands[name] = config);
 
+function calculate(expression) {
+  if (!expression || expression.length > 90) throw new Error("Enter a calculation under 90 characters.");
+  const tokens = expression.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[()+\-*/%^]/gi) || [];
+  if (tokens.join("") !== expression.replace(/\s+/g, "")) throw new Error("Only numbers, brackets and + - * / % ^ are supported.");
+  let i = 0;
+  const peek = () => tokens[i];
+  const take = () => tokens[i++];
+  function primary() {
+    const t = take();
+    if (t === "(") {
+      const value = sum();
+      if (take() !== ")") throw new Error("Missing closing bracket.");
+      return value;
+    }
+    const n = Number(t);
+    if (!Number.isFinite(n)) throw new Error("Invalid number.");
+    return n;
+  }
+  function power() {
+    let left = primary();
+    if (peek() === "^") { take(); left = left ** unary(); }
+    return left;
+  }
+  function unary() {
+    if (peek() === "+") { take(); return unary(); }
+    if (peek() === "-") { take(); return -unary(); }
+    return power();
+  }
+  function product() {
+    let value = unary();
+    while (["*", "/", "%"].includes(peek())) {
+      const op = take(), right = unary();
+      if ((op === "/" || op === "%") && right === 0) throw new Error("Cannot divide by zero.");
+      value = op === "*" ? value * right : op === "/" ? value / right : value % right;
+    }
+    return value;
+  }
+  function sum() {
+    let value = product();
+    while (peek() === "+" || peek() === "-") {
+      const op = take(), right = product();
+      value = op === "+" ? value + right : value - right;
+    }
+    return value;
+  }
+  const result = sum();
+  if (i !== tokens.length || !Number.isFinite(result)) throw new Error("Invalid or out-of-range calculation.");
+  return result;
+}
+
 add(["menu", "help"], { description: "Show command menu", run: async ({ sock, jid, prefix }) => {
   const groups = {
-    "BOT": ["menu — show commands", "alive — bot status", "ping — response check", "runtime — uptime and memory", "owner — owner contact"],
-    "GROUP": ["groupinfo — group details", "admins — list group admins"],
-    "SETTINGS": ["prefix <symbol> — change this chat prefix (admins only)", "welcome on|off — toggle welcome messages (admins only)"]
+    "BOT": ["menu — command list", "alive — bot status", "ping — response speed", "runtime — uptime and memory", "owner — owner contact"],
+    "SMART TOOLS": ["calc <expression> — safe calculator", "define <word> — dictionary lookup", "weather <city> — live weather", "qr <text> — create a QR code", "uuid — generate a unique ID", "choose A | B | C — random picker"],
+    "GROUP": ["groupinfo — group details", "admins — list group admins", "poll question | option 1 | option 2 — create a poll"],
+    "SETTINGS": ["prefix <symbol> — change this chat prefix", "welcome on|off — toggle group welcomes"]
   };
   const body = Object.entries(groups).map(([title, items]) => `*━━ ${title} ━━*\n${items.map(x => prefix + x).join("\n")}`).join("\n\n");
   await sock.sendMessage(jid, { text: `╭━━━〔 *KAIROS MD* 〕━━━╮\n│ Advanced WhatsApp assistant\n╰━━━━━━━━━━━━━━━━━━╯\n\n${body}\n\n_Prefix: ${prefix}_\n_Build: ${version}_` });
@@ -46,5 +100,73 @@ add(["welcome"], { description: "Toggle group welcome messages", groupOnly: true
   if (!["on", "off"].includes(value)) return sock.sendMessage(jid, { text: "Usage: .welcome on|off" });
   await updateChat(jid, { welcome: value === "on" });
   await sock.sendMessage(jid, { text: `Welcome messages: ${value}` });
+}});
+add(["calc", "calculate"], { description: "Evaluate a safe arithmetic expression", run: async ({ sock, jid, args }) => {
+  try {
+    const result = calculate(args.join(""));
+    await sock.sendMessage(jid, { text: `🧮 ${args.join(" ")} = *${Number(result.toPrecision(12))}*` });
+  } catch (error) { await sock.sendMessage(jid, { text: error.message }); }
+}});
+add(["qr"], { description: "Generate a QR code", run: async ({ sock, jid, args }) => {
+  const value = args.join(" ").trim();
+  if (!value || value.length > 1800) return sock.sendMessage(jid, { text: "Usage: .qr text-or-link (maximum 1800 characters)" });
+  const data = await QRCode.toBuffer(value, { type: "png", width: 640, margin: 2 });
+  await sock.sendMessage(jid, { image: data, caption: "Your KAIROS MD QR code." });
+}});
+add(["uuid"], { description: "Generate a unique identifier", run: async ({ sock, jid }) => {
+  await sock.sendMessage(jid, { text: `*UUID*\n${crypto.randomUUID()}` });
+}});
+add(["choose", "pick"], { description: "Choose randomly from options", run: async ({ sock, jid, args }) => {
+  const choices = args.join(" ").split("|").map(x => x.trim()).filter(Boolean).slice(0, 30);
+  if (choices.length < 2) return sock.sendMessage(jid, { text: "Usage: .choose rice | pasta | yam" });
+  const chosen = choices[crypto.randomInt(choices.length)];
+  await sock.sendMessage(jid, { text: `🎯 I choose: *${chosen}*` });
+}});
+add(["define", "meaning"], { description: "Look up a word in the dictionary", run: async ({ sock, jid, args }) => {
+  const word = args.join(" ").trim();
+  if (!/^[a-zA-Z -]{1,50}$/.test(word)) return sock.sendMessage(jid, { text: "Usage: .define word" });
+  try {
+    const { data } = await axios.get(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`, { timeout: 9000 });
+    const entry = data[0];
+    const meanings = (entry.meanings || []).slice(0, 2).map(m => {
+      const definition = m.definitions?.[0]?.definition || "No definition available";
+      return `* ${m.partOfSpeech}*\n${definition}`;
+    });
+    await sock.sendMessage(jid, { text: `📖 *${entry.word}*\n${meanings.join("\n\n") || "No definition found."}` });
+  } catch {
+    await sock.sendMessage(jid, { text: "I couldn't find that word. Check the spelling and try again." });
+  }
+}});
+add(["weather"], { description: "Get current weather by city", run: async ({ sock, jid, args }) => {
+  const city = args.join(" ").trim();
+  if (!city || city.length > 80) return sock.sendMessage(jid, { text: "Usage: .weather Lagos" });
+  try {
+    const geo = await axios.get("https://geocoding-api.open-meteo.com/v1/search", { params: { name: city, count: 1, language: "en", format: "json" }, timeout: 9000 });
+    const place = geo.data.results?.[0];
+    if (!place) return sock.sendMessage(jid, { text: `I couldn't find "${city}". Try a nearby city name.` });
+    const forecast = await axios.get("https://api.open-meteo.com/v1/forecast", { params: { latitude: place.latitude, longitude: place.longitude, current: "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m", timezone: "auto" }, timeout: 9000 });
+    const current = forecast.data.current;
+    const descriptions = {0:"Clear sky",1:"Mainly clear",2:"Partly cloudy",3:"Overcast",45:"Fog",48:"Depositing rime fog",51:"Light drizzle",53:"Drizzle",55:"Dense drizzle",61:"Slight rain",63:"Moderate rain",65:"Heavy rain",71:"Slight snow",73:"Moderate snow",75:"Heavy snow",80:"Rain showers",81:"Moderate rain showers",82:"Violent rain showers",95:"Thunderstorm"};
+    await sock.sendMessage(jid, { text: `🌦️ *WEATHER — ${place.name}, ${place.country}*\nCondition: ${descriptions[current.weather_code] || "Current conditions"}\nTemperature: ${current.temperature_2m}°C\nFeels like: ${current.apparent_temperature}°C\nHumidity: ${current.relative_humidity_2m}%\nWind: ${current.wind_speed_10m} km/h\nRain: ${current.precipitation} mm` });
+  } catch {
+    await sock.sendMessage(jid, { text: "Weather service is unavailable right now. Try again shortly." });
+  }
+}});
+add(["poll"], { description: "Create a WhatsApp poll", run: async ({ sock, jid, args }) => {
+  const parts = args.join(" ").split("|").map(x => x.trim()).filter(Boolean);
+  const question = parts.shift();
+  if (!question || parts.length < 2 || parts.length > 12) return sock.sendMessage(jid, { text: "Usage: .poll Best day? | Monday | Wednesday | Friday" });
+  if (question.length > 200 || parts.some(x => x.length > 100)) return sock.sendMessage(jid, { text: "Keep the question under 200 characters and each option under 100." });
+  await sock.sendMessage(jid, { poll: { name: question, values: parts, selectableCount: 1 } });
+}});
+add(["quote"], { description: "Send an original motivational line", run: async ({ sock, jid }) => {
+  const quotes = [
+    "Small steps, repeated consistently, can change the direction of a life.",
+    "Build quietly. Let the quality of your work introduce you.",
+    "Discipline is choosing what matters over what is easiest right now.",
+    "You do not need a perfect start. You need an honest one.",
+    "Progress becomes visible after patience has done its work."
+  ];
+  await sock.sendMessage(jid, { text: `✦ ${quotes[crypto.randomInt(quotes.length)]}\n\n— KAIROS MD` });
 }});
 module.exports = commands;
