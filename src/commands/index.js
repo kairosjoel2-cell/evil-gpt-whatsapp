@@ -249,7 +249,7 @@ add(["translate", "tr"], { description: "Translate text between languages", run:
     const { data } = await axios.get("https://api.mymemory.translated.net/get", { params: { q: source, langpair: from + "|" + to }, timeout: 12000 });
     const translated = data.responseData?.translatedText;
     if (!translated) throw new Error("No translation");
-    await sock.sendMessage(jid, { text: \`🌐 *\${from.toUpperCase()} → \${to.toUpperCase()}*\\n\${translated}\` });
+    await sock.sendMessage(jid, { text: "🌐 *" + from.toUpperCase() + " → " + to.toUpperCase() + "*\n" + translated });
   } catch {
     await sock.sendMessage(jid, { text: "Translation failed. Check the language codes and try again." });
   }
