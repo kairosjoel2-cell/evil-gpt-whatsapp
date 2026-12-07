@@ -10,6 +10,36 @@ const QRCode = require("qrcode");
 const http = require("http");
 const fs = require("fs/promises");
 
+async function getWhatsAppWebVersion() {
+  try {
+    const response = await axios.get("https://web.whatsapp.com/", {
+      timeout: 15000,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
+        "Upgrade-Insecure-Requests": "1",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "none",
+        "Sec-Fetch-User": "?1"
+      }
+    });
+    const match = String(response.data).match(/["']?client_revision["']?\s*:\s*(\d+)/);
+    if (!match) throw new Error("WhatsApp Web client revision was not found.");
+    const version = [2, 3000, Number(match[1])];
+    console.log("[BOT] Using live WhatsApp Web version:", version.join("."));
+    return version;
+  } catch (error) {
+    console.error("[BOT] Could not fetch live WhatsApp Web version:", error.message);
+    console.error("[BOT] Falling back to the version bundled with Baileys.");
+    return undefined;
+  }
+}
+
+
 const API_URL = process.env.API_URL ||
   "https://evil-engine-ui.vercel.app/api/generate";
 
@@ -46,7 +76,7 @@ const page = () => `
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Evil GPT WhatsApp</title>
+<title>KAIROS MD WhatsApp</title>
 <style>
 body{background:#080d18;color:white;font-family:Arial;text-align:center;padding:45px 15px}
 .card{background:#111b2d;padding:25px;border-radius:16px;max-width:360px;margin:auto}
@@ -61,7 +91,7 @@ p{color:#b8c5d8;line-height:1.5}
 </head>
 <body>
 <div class="card">
-<h2>EVIL GPT</h2>
+<h2>KAIROS MD</h2>
 <p>Connect your WhatsApp number</p>
 ${connected ? "<h3>WhatsApp Connected!</h3>" : `
 <input id="phone" placeholder="2348012345678" type="tel">
@@ -184,10 +214,12 @@ async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState("auth_info");
   isRegistered = Boolean(state.creds.registered);
 
+  const waVersion = await getWhatsAppWebVersion();
   sock = makeWASocket({
+    ...(waVersion ? { version: waVersion } : {}),
     auth: state,
     logger: P({ level: "info" }),
-    browser: ["Evil GPT", "Chrome", "1.0.0"],
+    browser: ["KAIROS MD", "Chrome", "2.0.0"],
     printQRInTerminal: false
   });
   socketStartedAt = Date.now();
@@ -220,7 +252,7 @@ async function startBot() {
       lastError = null;
       isRegistered = true;
       latestQR = null;
-      console.log("WhatsApp connected!");
+      console.log("KAIROS MD connected!");
     }
 
     if (connection === "close") {
@@ -251,29 +283,28 @@ async function startBot() {
     }
   });
 
+  const { getChat } = require("./src/lib/store");
+  sock.ev.on("group-participants.update", async ({ id, participants, action }) => {
+    if (action !== "add") return;
+    const settings = await getChat(id).catch(() => null);
+    if (!settings?.welcome) return;
+    const group = await sock.groupMetadata(id).catch(() => null);
+    for (const participant of participants || []) {
+      await sock.sendMessage(id, {
+        text: `Welcome @${participant.split("@")[0]} to *${group?.subject || "the group"}*! Please read the group description and enjoy your stay. 💙`,
+        mentions: [participant]
+      }).catch(error => console.error("[WELCOME]", error.message));
+    }
+  });
+
+  const { handleMessage } = require("./src/lib/command-handler");
   sock.ev.on("messages.upsert", async ({ messages, type }) => {
     if (type !== "notify") return;
-
     for (const msg of messages) {
-      if (!msg.message || msg.key.fromMe) continue;
-      if (msg.key.remoteJid === "status@broadcast") continue;
-
-      const messageText =
-        msg.message.conversation ||
-        msg.message.extendedTextMessage?.text;
-
-      if (!messageText) continue;
-
       try {
-        const response = await axios.post(API_URL, { prompt: messageText });
-        await sock.sendMessage(msg.key.remoteJid, {
-          text: response.data.response || "I couldn't generate a response."
-        });
+        await handleMessage(sock, msg);
       } catch (error) {
-        console.error(error.message);
-        await sock.sendMessage(msg.key.remoteJid, {
-          text: "Sorry, something went wrong. Please try again."
-        });
+        console.error("[MESSAGE HANDLER]", error);
       }
     }
   });
