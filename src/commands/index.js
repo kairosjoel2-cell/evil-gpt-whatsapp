@@ -216,6 +216,30 @@ add(["sticker", "s"], { description: "Convert a replied image to a sticker", run
   const sticker = await sharp(input).rotate().resize(512, 512, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp({ quality: 82 }).toBuffer();
   await sock.sendMessage(jid, { sticker }, { quoted: msg });
 }});
+add(["sprem"], { description: "Create an enhanced premium-style sticker", run: async ({ sock, jid, msg }) => {
+  const target = mediaTarget(msg);
+  if (!target || !target.message.imageMessage) {
+    return sock.sendMessage(jid, { text: "Reply to an image with .sprem to create a premium-style sticker." }, { quoted: msg });
+  }
+  const input = await downloadTarget(sock, target);
+  if (input.length > 12 * 1024 * 1024) {
+    return sock.sendMessage(jid, { text: "That image is too large. Please use an image under 12 MB." }, { quoted: msg });
+  }
+  const sticker = await sharp(input)
+    .rotate()
+    .resize(512, 512, {
+      fit: "contain",
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+      withoutEnlargement: false
+    })
+    .modulate({ saturation: 1.08 })
+    .normalise()
+    .sharpen({ sigma: 0.8 })
+    .webp({ quality: 92, effort: 6 })
+    .toBuffer();
+  await sock.sendMessage(jid, { sticker }, { quoted: msg });
+}});
+
 add(["toimg", "toimage"], { description: "Convert a replied sticker to PNG", run: async ({ sock, jid, msg }) => {
   const target = mediaTarget(msg);
   if (!target || !target.message.stickerMessage) return sock.sendMessage(jid, { text: "Reply to a sticker with .toimg." }, { quoted: msg });
