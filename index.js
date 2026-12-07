@@ -23,7 +23,7 @@ async function getWhatsAppWebVersion() {
         "Sec-Fetch-Site": "same-origin"
       }
     });
-    const match = String(response.data).match(/["']?client_revision["']?\\s*:\\s*(\\d+)/);
+    const match = String(response.data).match(/["']?client_revision["']?\s*:\s*(\d+)/);
     if (!match) throw new Error("WhatsApp Web client revision was not found.");
     const version = [2, 3000, Number(match[1])];
     console.log("[BOT] Using live WhatsApp Web version:", version.join("."));
