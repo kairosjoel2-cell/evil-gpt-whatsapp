@@ -6,6 +6,7 @@ const sharp = require("sharp");
 const { downloadMediaMessage, getContentType } = require("@whiskeysockets/baileys");
 const pino = require("pino");
 const { version } = require("../../package.json");
+const API_URL = process.env.API_URL || "https://evil-engine-ui.vercel.app/api/generate";
 const commands = {};
 
 function mediaTarget(msg) {
@@ -96,6 +97,7 @@ add(["menu", "help"], { description: "Show command menu", run: async ({ sock, ji
   const groups = {
     "BOT": ["menu — command list", "alive — bot status", "ping — response speed", "runtime — uptime and memory", "owner — owner contact"],
     "SMART TOOLS": ["calc <expression> — safe calculator", "define <word> — dictionary lookup", "weather <city> — live weather", "qr <text> — create a QR code", "uuid — generate a unique ID", "choose A | B | C — random picker", "quote — original motivation"],
+    "AI & LANGUAGE": ["ai <question> — ask the AI assistant", "translate from|to|text — translate text"],
     "MEDIA": ["sticker — turn a replied image into a sticker", "toimg — convert a replied sticker to PNG"],
     "GROUP": ["groupinfo — group details", "admins — list group admins", "poll question | option 1 | option 2 — create a poll"],
     "SETTINGS": ["prefix <symbol> — change this chat prefix", "welcome on|off — toggle group welcomes"]
@@ -220,6 +222,37 @@ add(["toimg", "toimage"], { description: "Convert a replied sticker to PNG", run
   const input = await downloadTarget(sock, target);
   const image = await sharp(input).png().toBuffer();
   await sock.sendMessage(jid, { image, caption: "Converted to PNG by KAIROS MD." }, { quoted: msg });
+}});
+
+
+add(["ai", "ask"], { description: "Ask the configured AI assistant", run: async ({ sock, jid, args }) => {
+  const prompt = args.join(" ").trim();
+  if (!prompt || prompt.length > 1500) return sock.sendMessage(jid, { text: "Usage: .ai your question (maximum 1500 characters)" });
+  try {
+    const { data } = await axios.post(API_URL, { prompt }, { timeout: 25000 });
+    const answer = String(data.response || data.answer || "").trim();
+    if (!answer) throw new Error("Empty AI response");
+    await sock.sendMessage(jid, { text: answer.slice(0, 3800) });
+  } catch {
+    await sock.sendMessage(jid, { text: "The AI service is unavailable or returned an empty response. Try again later." });
+  }
+}});
+add(["translate", "tr"], { description: "Translate text between languages", run: async ({ sock, jid, args }) => {
+  const parts = args.join(" ").split("|").map(x => x.trim());
+  if (parts.length < 3 || !/^[a-z]{2,5}$/i.test(parts[0]) || !/^[a-z]{2,5}$/i.test(parts[1]) || !parts.slice(2).join(" | ").trim()) {
+    return sock.sendMessage(jid, { text: "Usage: .translate en | fr | Good morning" });
+  }
+  const [from, to] = parts;
+  const source = parts.slice(2).join(" | ");
+  if (source.length > 800) return sock.sendMessage(jid, { text: "Please keep text under 800 characters." });
+  try {
+    const { data } = await axios.get("https://api.mymemory.translated.net/get", { params: { q: source, langpair: from + "|" + to }, timeout: 12000 });
+    const translated = data.responseData?.translatedText;
+    if (!translated) throw new Error("No translation");
+    await sock.sendMessage(jid, { text: \`🌐 *\${from.toUpperCase()} → \${to.toUpperCase()}*\\n\${translated}\` });
+  } catch {
+    await sock.sendMessage(jid, { text: "Translation failed. Check the language codes and try again." });
+  }
 }});
 
 module.exports = commands;
